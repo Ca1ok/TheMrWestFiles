@@ -84,8 +84,8 @@
    * (they could resurrect old progress), no 'homeless' dialog built from the old account — then reload so the player gets the full onboarding from step 1. */
   L.wasReset = function(){
     if(L.resetting) return; L.resetting = true; K.sessionLost = true; try{ K.emit('session', 'reset'); }catch(e){}
-    K.emit('notify', { app: 'Settings', title: 'New economy', body: 'The WestEconomy was reset — reloading…' });
-    setTimeout(() => location.reload(), 800); setTimeout(() => location.reload(), 5000);
+    K.emit('notify', { app: 'Settings', title: 'New economy', body: 'The WestEconomy was reset — signing you out so you can start fresh…' });
+    setTimeout(() => C.forceResign('The WestEconomy was reset — please sign in again to start fresh.'), 600); setTimeout(() => location.reload(), 6000);
   };
 
   /* ---------- start / stop (called by cloud.js) ---------- */

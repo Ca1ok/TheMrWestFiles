@@ -42,12 +42,34 @@
     try{ await C.auth.signInAnonymously(); return true; }catch(e){ return false; }
   };
 
+
+  /* ---- economy resets: EVERY player is signed out and must sign in again, so nobody keeps a session (or an account in memory) from the old economy ----
+   * localStorage 'westos_epoch_seen' = the economy epoch this browser last signed in under. A persisted Firebase session whose epoch differs (or is unknown)
+   * is signed out at load; an explicit sign-in (Google / email) sets sessionStorage 'westos_fresh', which is what lets the new session through and records the epoch. */
+  const EPOCH_SEEN = 'westos_epoch_seen', FRESH = 'westos_fresh', RESIGN = 'westos_resign';
+  function markFreshLogin(on){ try{ if(on) sessionStorage.setItem(FRESH, '1'); else sessionStorage.removeItem(FRESH); }catch(e){} }
+  C.forceResign = async function(why){
+    K.sessionLost = true; try{ localStorage.setItem(RESIGN, why || 'The WestEconomy was reset.'); localStorage.removeItem(EPOCH_SEEN); }catch(e){}
+    try{ if(C.auth) await C.auth.signOut(); }catch(e){}
+    setTimeout(() => location.reload(), 250);
+  };
+  async function epochGate(){                                                   // true = this session may continue; false = it was signed out (the page reloads)
+    let ep = null; try{ ep = (await C.db.ref('eco/epoch').once('value')).val(); }catch(e){ return true; }
+    if(!ep) return true;                                                        // economy not started — nothing to compare with
+    let fresh = false, seen = null; try{ fresh = sessionStorage.getItem(FRESH) === '1'; seen = localStorage.getItem(EPOCH_SEEN); }catch(e){ return true; }
+    if(fresh){ try{ localStorage.setItem(EPOCH_SEEN, String(ep.n)); localStorage.removeItem(RESIGN); sessionStorage.removeItem(FRESH); }catch(e){} return true; }
+    if(seen === String(ep.n)) return true;
+    C.forceResign('The WestEconomy was reset — please sign in again to start fresh.'); return false;
+  }
+
   /* ---- load / save ---- */
   C.load = async function(){
     const uid = C.user.uid;
     claimTab();                                                                  // this window now owns the account; an older one saves and locks itself
     if(C.otherTabAtStart){ C.otherTabAtStart = false; await new Promise(r => setTimeout(r, 1200)); }   // …and we give it a moment to finish saving before we read
     try{
+      if(!(await epochGate())) return;
+      C.loadErr = null;
       const st = await K.ledger.start(uid);                                       // the account, the economy's epoch/config, bills, loans, inbox
       const snap = await C.db.ref('players/' + uid).once('value'); count(snap);
       let remote = snap.val();
@@ -59,7 +81,7 @@
       K.loaded = true;
       loadPrefsFromCloud(remote && remote.prefs);
       startMail(); loadBroadcasts(); C.flushNow(); K.emit('ready');
-    }catch(e){ D.error('cloud.load', e, { code: e && e.code, uid: C.user && C.user.uid ? String(C.user.uid).slice(0, 6) + '…' : null }); K.emit('notify', { app: 'WestReport', title: 'Sync problem', body: 'Couldn’t load your saved progress' + (e && e.code ? ' (' + e.code + ')' : '') + '. Progress will not be saved until this works — please send a bug report.' }); }
+    }catch(e){ C.loadErr = e; try{ K.emit('loadfail', { code: e && e.code || '', msg: e && e.message || '' }); }catch(_){} D.error('cloud.load', e, { code: e && e.code, uid: C.user && C.user.uid ? String(C.user.uid).slice(0, 6) + '…' : null }); K.emit('notify', { app: 'WestReport', title: 'Sync problem', body: 'Couldn’t load your saved progress' + (e && e.code ? ' (' + e.code + ')' : '') + '. Progress will not be saved until this works — please send a bug report.' }); }
   };
   /* flushNow resolves to TRUE when everything that was pending is safely on the server (or nothing was pending) and FALSE when it could not be saved.
    * Anything that deletes or moves something on the server because of local money (Market payouts, listings) waits for TRUE before it does.
@@ -177,8 +199,8 @@
   function loadPrefsFromCloud(p){ if(!p || typeof p !== 'object') return; K.prefs = normPrefs(Object.assign({}, K.prefs, p)); try{ localStorage.setItem(PREF_KEY, JSON.stringify(K.prefs)); }catch(e){} K.emit('prefs', '*'); }
 
   /* ---- auth actions ---- */
-  C.signInGoogle = async () => { if(typeof firebase === 'undefined' || !firebase.auth || !C.auth) throw new Error('Sign-in is unavailable: the Firebase SDK did not load (network, ad-blocker or firewall). Reload the page and try again.'); const p = new firebase.auth.GoogleAuthProvider(); const r = await C.auth.signInWithPopup(p); return r.user; };
-  C.signInEmail = async (email, pw, create) => { const r = create ? await C.auth.createUserWithEmailAndPassword(email, pw) : await C.auth.signInWithEmailAndPassword(email, pw); return r.user; };
+  C.signInGoogle = async () => { if(typeof firebase === 'undefined' || !firebase.auth || !C.auth) throw new Error('Sign-in is unavailable: the Firebase SDK did not load (network, ad-blocker or firewall). Reload the page and try again.'); const p = new firebase.auth.GoogleAuthProvider(); markFreshLogin(true); try{ const r = await C.auth.signInWithPopup(p); return r.user; }catch(e){ markFreshLogin(false); throw e; } };
+  C.signInEmail = async (email, pw, create) => { markFreshLogin(true); try{ const r = create ? await C.auth.createUserWithEmailAndPassword(email, pw) : await C.auth.signInWithEmailAndPassword(email, pw); return r.user; }catch(e){ markFreshLogin(false); throw e; } };
   C.signOut = async () => { await C.flushNow(); await C.auth.signOut(); };
   C.resetPassword = email => C.auth.sendPasswordResetEmail(email);
 
