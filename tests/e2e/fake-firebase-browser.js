@@ -31,7 +31,11 @@
     onDisconnect(){ return { set(){}, remove(){}, cancel(){} }; }
   }
   const db = { ref: p => { p = norm(p); if(p === '.info/serverTimeOffset') return { on: (t, cb) => { setTimeout(() => cb(snap(p, 0)), 0); }, off(){} }; if(p === '.info/connected') return { on: (t, cb) => { setTimeout(() => cb(snap(p, true)), 0); }, off(){} }; return new Ref(p); }, goOffline(){}, goOnline(){} };
-  const users = []; const auth = { currentUser: null, onAuthStateChanged(cb){ setTimeout(() => { auth.currentUser = window.__fbUser || null; cb(auth.currentUser); }, 30); }, signInAnonymously: async () => ({}), signInWithPopup: async () => ({ user: window.__fbUser }), signInWithEmailAndPassword: async () => ({ user: window.__fbUser }), signOut: async () => {} };
+  /* auth: a persisted session (window.__fbUser, injected by the test) that signOut() really ends and signInWithPopup()/signInWithEmailAndPassword() really restore — kept in localStorage so a reload behaves like Firebase Auth */
+  const users = [], authCbs = []; const out = () => { try{ return localStorage.getItem('fake_signed_out') === '1'; }catch(e){ return false; } }, setOut = v => { try{ v ? localStorage.setItem('fake_signed_out', '1') : localStorage.removeItem('fake_signed_out'); }catch(e){} };
+  const fire = () => { auth.currentUser = out() ? null : (window.__fbUser || null); authCbs.slice().forEach(cb => { try{ cb(auth.currentUser); }catch(e){ console.error('auth cb', e); } }); };
+  const signIn = async () => { const u = window.__fbUser || null; if(u){ setOut(false); fire(); } return { user: u }; };
+  const auth = { currentUser: null, onAuthStateChanged(cb){ authCbs.push(cb); setTimeout(() => { auth.currentUser = out() ? null : (window.__fbUser || null); cb(auth.currentUser); }, 30); }, signInAnonymously: async () => ({}), signInWithPopup: signIn, signInWithEmailAndPassword: signIn, signOut: async () => { setOut(true); fire(); } };
   const fb = { initializeApp(){}, database: Object.assign(() => db, { ServerValue: { TIMESTAMP: TS } }), auth: Object.assign(() => auth, { GoogleAuthProvider: function(){} }), apps: [{}] };
   window.firebase = fb;
 })();
