@@ -216,11 +216,24 @@
     { id: 'made',  field: 'made',  name: 'Produced',    unit: 'count', glyph: 'flask',  color: '#5a8fd6', desc: 'Molecules your factory has made in total' },
     { id: 'els',   field: 'els',   name: 'Elements',    unit: 'count', glyph: 'grid',   color: '#9b7bff', desc: 'Different elements collected' }
   ];
+  /* Each number is what its label says:
+   *   disc  = compounds you discovered (WestLab step-built "S:" structures are tracked separately and are not counted, same as the collection bonus)
+   *   els   = different elements you hold right now (a used-up element no longer counts)
+   *   fac   = molecules per minute your running lines really make (their effective rate, not the slider you set; paused lines count 0)
+   *   nw    = bank + inventory + stocks + property + vehicles (the same figure the Bank app shows) */
+  let facMemo = { at: 0, v: 0 };
+  const facRate = () => {
+    const t = Date.now(); if(t - facMemo.at < 2000) return facMemo.v;
+    let v = 0; try{ const st = K.factory && K.factory.state ? K.factory.state() : null; ((st && st.lines) || []).forEach(l => { if(l && l.on && l.rate > 0) v += Math.min(+l.rate || 0, isFinite(+l.rateEff) ? +l.rateEff : (+l.rate || 0)); }); }catch(e){ v = facMemo.v; }
+    facMemo = { at: t, v }; return v;
+  };
   C.boardEntry = function(){                                         // the live numbers for THIS player (also used by the app to show "you" without waiting on the server)
-    const S = K.S, r2 = K.round2;
-    return { name: S.meta.name || '', value: r2(K.ledger.acct.b / 100), nw: r2(K.netWorth()), re: r2(K.propValue()), stk: r2(K.stockValue ? K.stockValue() : 0), inv: r2(K.inventoryValue()),
-      disc: S.lab.found.length, runs: S.lab.runs || 0, props: Object.keys(K.ledger.mine || {}).length, els: Object.keys(S.inv.e).length,
-      fac: r2(((S.factory && S.factory.lines) || []).reduce((s, l) => s + (l && l.on ? (+l.rate || 0) : 0), 0)), made: Math.floor((S.factory && S.factory.made) || 0), ...(K.ledger.og ? { og: 1 } : {}) };
+    const S = K.S, r2 = K.round2, num = x => { x = +x; return isFinite(x) ? x : 0; };
+    const found = (S.lab.found || []).filter(f => !(typeof f === 'string' && f[0] === 'S' && f[1] === ':')).length;
+    const els = Object.keys(S.inv.e || {}).filter(k => num(S.inv.e[k]) > 0).length;
+    return { name: S.meta.name || '', value: Math.max(0, r2(K.ledger.acct.b / 100)), nw: Math.max(0, r2(K.netWorth())), re: r2(K.propValue()), stk: r2(K.stockValue ? K.stockValue() : 0), inv: r2(K.inventoryValue()),
+      disc: found, runs: Math.max(0, Math.floor(num(S.lab.runs))), props: Object.keys(K.ledger.mine || {}).length, els,
+      fac: r2(facRate()), made: Math.max(0, Math.floor(num(S.factory && S.factory.made))), ...(K.ledger.og ? { og: 1 } : {}) };
   };
   function publishBoard(force){
     if(!C.signedIn() || !K.S.meta.name) return;
