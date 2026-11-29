@@ -22,7 +22,7 @@ const ARC_DAILY = `(${ARC('dailyCap')}.exists() ? ${ARC('dailyCap')}.val() * 100
 const ARC_ON = `(${ARC('enabled')}.exists() ? ${ARC('enabled')}.val() === true : true)`;
 
 /* ---------- eco/acct/$uid : the ledger account ---------- */
-const n = f => `newData.child('${f}').val()`, o = f => `(data.exists() ? data.child('${f}').val() : 0)`, D = f => `(${n(f)} - ${o(f)})`;
+const n = f => `newData.child('${f}').val()`, o = f => `(data.exists() ? data.child('${f}').val() : 0)`, os = f => `(data.exists() ? data.child('${f}').val() : '')`, D = f => `(${n(f)} - ${o(f)})`;
 const INTS = ['b', 's', 'r', 'rev', 'c0', 'dp', 'pin', 'an', 'ob', 'sys/pool', 'sys/arcade', 'sys/bank', 'sys/gov', 'sys/city'];
 const isInt = f => `(newData.child('${f}').isNumber() && ${n(f)} % 1 === 0)`;
 const R3 = `newData.parent().parent().parent()`;                                // eco/acct/$uid → the (new) root
@@ -74,7 +74,7 @@ const ACCT_CORE = [
   `(${D('s')} === 0 || (${D('s')} > 0 && ${inbox(n('si') + ' + \'/a\'')}.val() === ${D('s')} && !root.child('eco/inbox/' + ${n('si')}).exists()))`,
   `(${D('r')} === 0 || (${D('r')} > 0 && root.child('eco/inbox/' + $uid + '/' + ${n('cl')} + '/a').val() === ${D('r')} && !${inbox('$uid + \'/\' + ' + n('cl'))}.exists()))`,
   // bills: paying one must delete it and pay at least its amount to the treasury
-  `(${n('bp')} === ${o('bp')} || (root.child('eco/bill/' + $uid + '/' + ${n('bp')} + '/a').val() <= ${D('sys/gov')} && !${R3}.child('eco/bill/' + $uid + '/' + ${n('bp')}).exists()))`,
+  `(${n('bp')} === ${os('bp')} || (root.child('eco/bill/' + $uid + '/' + ${n('bp')} + '/a').val() <= ${D('sys/gov')} && !${R3}.child('eco/bill/' + $uid + '/' + ${n('bp')}).exists()))`,
   // loans: money may only move to/from the bank together with a loan record changing by exactly that amount
   `(${D('sys/bank')} === 0 || ((!${L0}.exists() && ${L}.exists() && ${n('ob')} === 1 && ${D('sys/bank')} === 0 - ${L}.child('p').val()) || (${L0}.exists() && ${D('sys/bank')} > 0 && ${D('sys/bank')} === ${L0}.child('o').val() - (${L}.exists() ? ${L}.child('o').val() : 0) && (!${L}.exists() || ${L}.child('p').val() === ${L0}.child('p').val()))))`,
   // city: money may only move to/from the city when a house changes hands with it, at exactly the house's value (or rent for a bank-owned house)
