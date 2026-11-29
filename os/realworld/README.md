@@ -75,3 +75,7 @@ Trees, street lamps and benches are **instanced**: the chunk worker only emits 3
 
 ## Crime layer (crime.js)
 GTA-style: break into parked NPC / dealer cars (F, lock-pick minigame), wanted stars, chasing cops (drive.js cars), arrest + fine paid to the treasury, crime report at the police station. See AGENTS.md §18.
+
+
+## Weather, nitro, roadblocks, courier runs
+See AGENTS.md §19. Weather (`weather.js`) is deterministic from the world clock; wet roads lower tyre grip. N = nitro. At 3★+ police set roadblocks with spike strips. Courier runs from the Town Hall pay through the minigame payout path only.

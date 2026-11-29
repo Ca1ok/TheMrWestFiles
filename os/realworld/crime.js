@@ -121,7 +121,27 @@
     if(nearest <= ARREST_R && speed <= ARREST_V) a.t += dt; else a.t = Math.max(0, a.t - dt * 2);
     return a.t >= ARREST_T;
   }
-  const Logic = { STAR_AT, HEAT_MAX, STEAL_PLANES, CRIMES, starsOf, newWanted, addHeat, cool, copCount, copTop, copModel, newRec, report, owed, settle, MAX_REC, rng, difficultyOf, lockCreate, lockStep, lockPress, HOT_WIRES, hotCreate, hotStep, hotPress, copInputs, arrestStep, ARREST_R, ARREST_T, ARREST_V };
+  /* ---- ROADBLOCKS + SPIKE STRIPS (ported from OpenCity's roadblocks.js): from 3★ police close the road ahead of a DRIVING player — two cruisers nose-in at the kerbs leaving a narrow gap, and a spike strip across the whole road on the approach side.
+     blockMax = how many may stand at once. `blockPick` chooses where: the street point 120-230 m ahead (within ±38° of the heading) nearest 170 m, never within 90 m of another block or closer than 100 m to you. segs = [{x0,z0,x1,z1,hw}] in WORLD metres (game.js builds them from the street plan).
+     A strip is hit when a wheel point is inside its box; the damage goes to drive.js `puncture`. No money anywhere: roadblocks only add pressure; the arrest / fine rules are unchanged. ---- */
+  const blockMax = stars => [0, 0, 0, 1, 2, 3][clamp(stars | 0, 0, 5)];
+  function blockPick(px, pz, hx, hz, segs, taken){
+    const hl = Math.hypot(hx, hz) || 1; hx /= hl; hz /= hl; let best = null, bs = 1e9; taken = taken || [];
+    for(const g of segs){ const dx = g.x1 - g.x0, dz = g.z1 - g.z0, L = Math.hypot(dx, dz) || 1, n = Math.max(1, Math.ceil(L / 8));
+      for(let k = 0; k <= n; k++){ const x = g.x0 + dx * k / n, z = g.z0 + dz * k / n, vx = x - px, vz = z - pz, d = Math.hypot(vx, vz); if(d < 120 || d > 230) continue;
+        if((vx * hx + vz * hz) / d < Math.cos(0.66)) continue; if(taken.some(t => Math.hypot(t.x - x, t.z - z) < 90)) continue;
+        const sc = Math.abs(d - 170); if(sc < bs){ bs = sc; best = { x, z, yaw: Math.atan2(dx, -dz), hw: g.hw, len: L }; } } }
+    return best;
+  }
+  /* the layout of one block around its centre (x, z) on a road running along `yaw` (forward = (sin yaw, −cos yaw)), road half-width hw, approached from the side given by `side` (+1 / −1 along the road): cruisers + strip */
+  function blockLayout(b, side){
+    const fx = Math.sin(b.yaw), fz = -Math.cos(b.yaw), rx = Math.cos(b.yaw), rz = Math.sin(b.yaw), hw = Math.max(4, b.hw || 6), off = Math.max(1.6, hw - 2.3), cars = [];
+    for(const sd of [-1, 1]) cars.push({ x: b.x + rx * off * sd, z: b.z + rz * off * sd, yaw: b.yaw + Math.PI / 2 + sd * 0.22 });
+    return { cars, strip: { x: b.x + fx * side * 13, z: b.z + fz * side * 13, yaw: b.yaw, half: hw + 0.4, depth: 0.75 }, gap: 2 * (off - 2.3) };
+  }
+  /* is the point (x, z) on the strip (a box `half` across the road, `depth` along it)? */
+  function onStrip(st, x, z){ const dx = x - st.x, dz = z - st.z, fx = Math.sin(st.yaw), fz = -Math.cos(st.yaw), along = dx * fx + dz * fz, across = dx * Math.cos(st.yaw) + dz * Math.sin(st.yaw); return Math.abs(along) <= st.depth && Math.abs(across) <= st.half; }
+  const Logic = { STAR_AT, HEAT_MAX, STEAL_PLANES, CRIMES, starsOf, newWanted, addHeat, cool, copCount, copTop, copModel, newRec, report, owed, settle, MAX_REC, rng, difficultyOf, lockCreate, lockStep, lockPress, HOT_WIRES, hotCreate, hotStep, hotPress, copInputs, arrestStep, ARREST_R, ARREST_T, ARREST_V, blockMax, blockPick, blockLayout, onStrip };
 
   /* ======================= RUNTIME ======================= */
   function create(ctx){
@@ -200,7 +220,7 @@
 
     /* ---------- hooks for game.js ---------- */
     const keep = q => !((q.kind === 'car' || q.kind === 'plane') && !q.slot && !q.npc && gone.get(vkey(q)) > now());       // hides a showroom car / plane while it is "stolen"
-    const extra = () => npcCars.concat(stolen, cops.map(c => c.q));
+    const extra = () => npcCars.concat(stolen, cops.map(c => c.q), blockQs());
     function kindOf(q){ if(!q || q.slot || q.cop || q.stolen || q.driven) return null; if(q.kind === 'plane') return 'plane'; if(q.npc != null) return 'npc'; return 'dealer'; }
     function prompt(q){
       const k = kindOf(q); if(!k) return null; const m = VD.get(q.id), nm = m ? m.name : 'vehicle';
@@ -285,6 +305,29 @@
     function park(q){ if(q.from && (q.taken || 0) <= lastBust) return; if(!stolen.includes(q)) stolen.push(q); bump(); }
     function impound(q){ const i = stolen.indexOf(q); if(i >= 0) stolen.splice(i, 1); bump(); }
 
+    /* ---------- roadblocks + spike strips (3★+, only while you drive a car) ---------- */
+    const blocks = []; let blockAt = 0, blockVer = 0, spikeMsg = 0;
+    const blockQs = () => { const o = []; for(const b of blocks) for(const q of b.qs) o.push(q); return o; };
+    function dropBlock(){
+      const ds = ctx.drivingState(); if(!ds || !ds.car || !ctx.streets) return false; const s = ds.s, m = VD.get('alder'); if(!m) return false;
+      const segs = ctx.streets(s.x, s.z), pick = blockPick(s.x, s.z, Math.sin(s.yaw), -Math.cos(s.yaw), segs, blocks); if(!pick || T.isWater(pick.x, pick.z)) return false;
+      const fx = Math.sin(pick.yaw), fz = -Math.cos(pick.yaw), side = ((s.x - pick.x) * fx + (s.z - pick.z) * fz) >= 0 ? 1 : -1, lay = blockLayout(pick, side), d = m.drive;
+      const qs = lay.cars.map(c => ({ id: m.id, style: m.style, kind: 'car', speed: 0, col: 0, rgb: [30, 40, 78], acc: 0, x: c.x, z: c.z, y: T.height(c.x, c.z) + 0.1, yaw: c.yaw, hl: d.len / 2, hw: d.wid / 2, cop: true, pitch: 0, roll: 0 }));
+      blocks.push({ x: pick.x, z: pick.z, yaw: pick.yaw, qs, strip: Object.assign({ y: T.height(lay.strip.x, lay.strip.z), hit: 0 }, lay.strip), born: performance.now() }); blockVer++; bump(); toast('Police have set up a roadblock ahead.'); return true;
+    }
+    function clearBlocks(){ if(!blocks.length) return; blocks.length = 0; blockVer++; bump(); }
+    function updateBlocks(t){
+      const ds = ctx.drivingState(), stars = W.stars, drv = !!(ds && ds.car);
+      if(!drv || stars < 3){ if(blocks.length && (!drv || stars <= 0)) clearBlocks(); return; }
+      for(let i = blocks.length - 1; i >= 0; i--){ const b = blocks[i], d = Math.hypot(b.x - P.x, b.z - P.z); if(d > 420 || (d > 110 && performance.now() - b.born > 90000)){ blocks.splice(i, 1); blockVer++; bump(); } }
+      if(blocks.length < blockMax(stars) && dispatched && t - blockAt > 9000){ blockAt = t; dropBlock(); }
+      const flash = Math.floor(t / 220) % 2; for(const b of blocks) b.qs.forEach((q, i) => { const c = SIREN[(flash + i) % 2]; q.acc = c[0] * 65536 + c[1] * 256 + c[2]; });
+      // spikes: a wheel point of YOUR car on a strip
+      const s = ds.s, L2 = ds.m.drive.len * 0.38, f0 = Math.sin(s.yaw), f1 = -Math.cos(s.yaw), pts = [[s.x + f0 * L2, s.z + f1 * L2], [s.x - f0 * L2, s.z - f1 * L2]];
+      for(const b of blocks){ const st = b.strip; if(Math.abs(s.u) < 1.5 || t - (st.hit || 0) < 2500) continue;
+        if(pts.some(p => onStrip(st, p[0], p[1]))){ st.hit = t; const lat = (s.x - st.x) * Math.cos(st.yaw) + (s.z - st.z) * Math.sin(st.yaw); Dr.puncture(s, 0.6, lat >= 0 ? 1 : -1); if(t - spikeMsg > 4000){ spikeMsg = t; toast('Spike strip! Your tyres are shredded — it will pull and drag. H sends the car home to be fixed.'); } if(ctx.shake) ctx.shake(0.6); } }
+    }
+    const geom = () => ({ ver: blockVer, strips: blocks.map(b => b.strip) });
     /* ---------- cops ---------- */
     /* Police response: nothing happens for 10-20 s after you become wanted (dispatch delay). Then cruisers roll out of the police station if you are within STATION_R of it,
        otherwise they start well out of sight (never a clear line to you, never closer than ~190 m). Returns true when a cop was placed. */
@@ -318,7 +361,7 @@
       return false;
     }
     const SIREN = [[255, 40, 40], [40, 90, 255]];
-    function copWorld(sets){ const dis = ctx.disabled(); return { ground: T.height, lift: ctx.lift, push: (x, z, y, r) => { const o = ctx.resolve(x, z, y, sets, dis, r); return { x: o.x, z: o.z }; } }; }
+    function copWorld(sets){ const dis = ctx.disabled(); return { ground: T.height, lift: ctx.lift, grip: ctx.grip ? ctx.grip() : 1, push: (x, z, y, r) => { const o = ctx.resolve(x, z, y, sets, dis, r); return { x: o.x, z: o.z }; } }; }
     let copColsArr = null; const lastSeen = { x: 0, z: 0, t: 0 };
     /* a spot 40-120 m from where you were last seen, on open ground — cops fan out and sweep the neighbourhood instead of freezing */
     function searchPoint(c){
@@ -360,7 +403,7 @@
           c.visible = !!(c.clear && stars > 0 && (dot > (ds ? -0.2 : 0.3) || d < 5)); if(c.visible && aged && d < arrestD) arrestD = d; }   // a cop that is boxed in but can see you gets out and runs the last 12 m
         if(stars > 0 && (d > 700 || (c.unstuck || 0) > 6)){ cops.splice(i, 1); bump(); continue; }
         if(stars <= 0 && (c.leave > 9 || d > 300)){ cops.splice(i, 1); bump(); } }
-      copColsArr = cops.length ? Float32Array.from(root.RWVehicles.colliders(cops.map(c => c.q), T.height)) : null;
+      { const cq = cops.map(c => c.q).concat(blockQs()); copColsArr = cq.length ? Float32Array.from(root.RWVehicles.colliders(cq, T.height)) : null; }
       return { nearest, seen, arrestD };
     }
 
@@ -371,7 +414,7 @@
       if(paid >= due - 0.005) settle(rec, paid); else { rec.o.forEach(o => { if(o.st === 'open') o.st = 'unpaid'; }); rec.n.paid += paid; }
       rec.n.arrests++; save();
       for(let k = stolen.length - 1; k >= 0; k--) if(stolen[k].hot) stolen.splice(k, 1); lastBust = now();   // the police recover every hot car
-      W.heat = 0; W.stars = 0; W.coolT = 0; A.t = 0; cops.length = 0; lastSeen.t = 0; dispT = null; dispatched = false; bump();
+      W.heat = 0; W.stars = 0; W.coolT = 0; A.t = 0; cops.length = 0; clearBlocks(); lastSeen.t = 0; dispT = null; dispatched = false; bump();
       bus.innerHTML = '<div class="b"><h2>BUSTED</h2><p>' + esc(speedNote) + '</p><p>' + (due > 0 ? (paid >= due - 0.005 ? 'You paid <b>' + money(paid) + '</b> in fines.' : 'You could only pay <b>' + money(paid) + '</b> of <b>' + money(due) + '</b>. The rest is written off as time served.') : 'No fines this time.') + '</p><p class="s">Released outside the police station.</p></div>'; bus.classList.add('show'); bustedUntil = performance.now() + 4200;
       let pose = null; try{ pose = root.RealWorld.Nav.poiPose('police'); }catch(e){} if(pose) await ctx.teleport(pose.x, pose.z, pose.yaw);
       ctx.rebuild(); setTimeout(() => { bus.classList.remove('show'); caught = false; }, 3600);
@@ -384,8 +427,8 @@
       if((poke || t - npcAt > 1100) && !ctx.inside()){ poke = false; npcAt = t; try{ refreshNpcCars(); }catch(e){} }
       // restock showroom cars / forget old stolen-car heat
       if(gone.size){ const n = now(); let ch = false; gone.forEach((v, k) => { if(v <= n){ gone.delete(k); ch = true; } }); if(ch) bump(); }
-      if(!cops.length && W.stars <= 0 && !ctx.driving() && stolen.length === 0){ hud.classList.remove('on'); return; }
-      const r = updateCops(Math.min(dt, 0.05), t), inside = ctx.inside();
+      if(!cops.length && !blocks.length && W.stars <= 0 && !ctx.driving() && stolen.length === 0){ hud.classList.remove('on'); return; }
+      updateBlocks(t); const r = updateCops(Math.min(dt, 0.05), t), inside = ctx.inside();
       if(W.stars > 0){
         const spd = ctx.speed(), seen = r.seen && !inside; if(cool(W, dt, seen || !dispatched)){ toast('You lost them. Wanted level cleared.'); rec.n.evaded++; save(); }
         if(seen && spd > 22 && t - evadeNote > 25000 && W.stars >= 2){ evadeNote = t; crime('evading', false); }
@@ -428,9 +471,9 @@
     hot.addEventListener('pointerdown', e => { if(!hw) return; const t = e.target.closest('[data-slot]'); if(t){ hotPressSlot(+t.dataset.slot); e.preventDefault(); } else if(e.target.closest('.out')){ hotCancel(); e.preventDefault(); } });
     lock.addEventListener('pointerdown', e => { if(mg && e.target.closest('.box')){ press(); e.preventDefault(); } });
     const view = () => ({ stars: W.stars, owed: owed(rec), arrests: rec.n.arrests, recent: rec.o.slice(0, 5) });
-    function resetSession(){ lastSeen.t = 0; dispT = null; dispatched = false; cops.length = 0; W.heat = 0; W.stars = 0; W.coolT = 0; A.t = 0; mg = null; lock.classList.remove('show'); hotClose(); hideReport(); bump(); }
-    root.RealWorld = root.RealWorld || {}; root.RealWorld.crimeView = view; root.RealWorld.crimeState = () => ({ lock: mg ? mg.s : null, hot: hw ? hw.s : null, wanted: W, cops: cops.length, copPos: cops.map(c => [Math.round(c.s.x), Math.round(c.s.z)]), copInfo: cops.map(c => [Math.round(c.s.u), c.los ? 1 : 0, Math.round(Math.hypot(c.s.x - P.x, c.s.z - P.z)), c.unstuck || 0, c.avT > 0 ? 1 : 0, c.goal ? Math.round(Math.hypot(c.s.x - c.goal.x, c.s.z - c.goal.z)) : -1]), stolen: stolen.length, npcCars: npcCars.length, rec, caught });   // read-only snapshot for tests / debugging
-    return { modelFor, poke: () => { poke = true; }, carGone: n => gone.get('n' + n) > now(), bodies: () => cops.map(c => ({ s: c.s, hl: c.q.hl, hw: c.q.hw })), update, keep, extra, prompt, kindOf, breakIn, hotwire, toggleReport, act, busy, ver: () => ver, cols: () => copColsArr, park, impound, reset: resetSession, view, wanted: wantedNow, record: () => rec };
+    function resetSession(){ clearBlocks(); lastSeen.t = 0; dispT = null; dispatched = false; cops.length = 0; W.heat = 0; W.stars = 0; W.coolT = 0; A.t = 0; mg = null; lock.classList.remove('show'); hotClose(); hideReport(); bump(); }
+    root.RealWorld = root.RealWorld || {}; root.RealWorld.crimeView = view; root.RealWorld.crimeState = () => ({ lock: mg ? mg.s : null, hot: hw ? hw.s : null, wanted: W, cops: cops.length, blocks: blocks.length, blockInfo: blocks.map(b => [Math.round(b.x), Math.round(b.z)]), copPos: cops.map(c => [Math.round(c.s.x), Math.round(c.s.z)]), copInfo: cops.map(c => [Math.round(c.s.u), c.los ? 1 : 0, Math.round(Math.hypot(c.s.x - P.x, c.s.z - P.z)), c.unstuck || 0, c.avT > 0 ? 1 : 0, c.goal ? Math.round(Math.hypot(c.s.x - c.goal.x, c.s.z - c.goal.z)) : -1]), stolen: stolen.length, npcCars: npcCars.length, rec, caught });   // read-only snapshot for tests / debugging
+    return { modelFor, poke: () => { poke = true; }, carGone: n => gone.get('n' + n) > now(), bodies: () => cops.map(c => ({ s: c.s, hl: c.q.hl, hw: c.q.hw })), update, keep, extra, geom, prompt, kindOf, breakIn, hotwire, toggleReport, act, busy, ver: () => ver, cols: () => copColsArr, park, impound, reset: resetSession, view, wanted: wantedNow, record: () => rec };
   }
   return { Logic, create };
 });

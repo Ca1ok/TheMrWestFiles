@@ -12,7 +12,9 @@
  *   ground mode (wheels: rolling friction, brakes, nose-wheel steering, rotation only with airspeed) and crash rules (hard landing, wing strike, hitting a building).
  *   The stick commands an ANGLE OF ATTACK (what a real pilot's elevator does): centred = trimmed, pulled = more lift until the wing stalls at low speed. Roll and the horizontal part of lift turn
  *   the plane; the nose weathervanes along the flight path; with `assist` (default) a released stick levels the wings. On the ground `rev` backs the plane up (slow, throttle at idle).
- * Everything runs at a fixed 1/120 s step inside stepX (callers pass the frame time). */
+ * Everything runs at a fixed 1/120 s step inside stepX (callers pass the frame time).
+ * WEATHER / NITRO / TYRES (cars): `world.grip` (optional, 0.6..1) multiplies the tyre grip (weather.js: wet roads — cornering AND braking, for every car that shares the world object); `inp.boost` fires the nitro (state `nitro` 0..1, `boost`, `boosting`);
+ *   `puncture(s, amt, side)` / `repair(s)` handle burst tyres (state `tyre` 0..1). */
 (function(root, factory){ if(typeof module === 'object' && module.exports) module.exports = factory(); else (root.RealWorld = root.RealWorld || {}).Drive = root.RWDrive = factory(); })(typeof self !== 'undefined' ? self : this, function(){
   const G = 9.81, RHO0 = 1.225, DT = 1 / 120, TAU = Math.PI * 2;
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v, sgn = v => v < 0 ? -1 : 1, wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -35,7 +37,7 @@
   function car(model, pose){
     const D = model.drive, L = D.len, W = L * 0.62;
     return { kind: 'car', model, D, W, a: W * 0.5, b: W * 0.5, I: D.mass * (L * L + D.wid * D.wid) / 12 * 1.15, x: pose.x, z: pose.z, yaw: pose.yaw || 0, y: 0, pitch: 0, roll: 0,
-      u: 0, v: 0, r: 0, steer: 0, speed: 0, ax: 0, ay: 0, pv: 0, rv: 0, hy: 0, hv: 0, gk: 1, flip: 0, fd: 1, fl: 0, ft: 0, kp: null, hit: 0, nx: 0, nz: 0, slide: 0, rpm: 0, circles: [[-L * 0.32, D.wid * 0.5], [0, D.wid * 0.5], [L * 0.32, D.wid * 0.5]] };
+      u: 0, v: 0, r: 0, steer: 0, speed: 0, ax: 0, ay: 0, pv: 0, rv: 0, hy: 0, hv: 0, gk: 1, flip: 0, fd: 1, fl: 0, ft: 0, kp: null, hit: 0, nx: 0, nz: 0, slide: 0, rpm: 0, nitro: 1, boost: 0, boosting: 0, nlock: 0, tyre: 0, tyreSide: 1, circles: [[-L * 0.32, D.wid * 0.5], [0, D.wid * 0.5], [L * 0.32, D.wid * 0.5]] };
   }
   /* inp = { thr: −1..1 (+ gas, − brake then reverse), steer: −1..1 (+ right), brake: 0..1, hand: 0|1 } */
   /* the 4 wheel contact points (FR, FL, RR, RL) and the kerb height there (world.lift(x, z) → extra height of pavement over asphalt; optional) */
@@ -52,18 +54,22 @@
   }
   function carTick(s, inp, dt, world, kk){
     const D = s.D, m = D.mass, flipped = s.flip > 0; if(flipped) inp = { thr: 0, steer: 0, brake: 0, hand: 0 };
-    const mu = D.grip * 0.95 * G * (s.gk || 1) * (flipped ? 0.15 : 1), thr = clamp(inp.thr || 0, -1, 1), brk = clamp(inp.brake || 0, 0, 1), hand = inp.hand ? 1 : 0;
+    const wg = world && world.grip > 0 ? world.grip : 1, ty = s.tyre || 0, mu = D.grip * 0.95 * G * (s.gk || 1) * (flipped ? 0.15 : 1) * wg * (1 - 0.42 * ty), thr = clamp(inp.thr || 0, -1, 1), brk = clamp(inp.brake || 0, 0, 1), hand = inp.hand ? 1 : 0;
+    // NITRO: hold `boost` with the throttle down and some speed: +55 % thrust and a higher top speed while the tank lasts (≈ 3.8 s from full, refills in ≈ 25 s); an empty tank must recover to 12 % before it fires again. Wet roads / burst tyres still limit what the tyres can use.
+    const wantB = inp.boost && thr > 0.01 && s.u > 1.5 && !flipped && s.nitro > 0 && !s.nlock; if(s.nitro <= 0) s.nlock = 1; else if(s.nlock && s.nitro > 0.12) s.nlock = 0;
+    s.boost += ((wantB ? 1 : 0) - s.boost) * Math.min(1, dt * 7); s.boosting = s.boost > 0.5 ? 1 : 0; s.nitro = clamp(s.nitro + (wantB ? -0.26 : 0.04) * dt, 0, 1); const bk = s.boost;
     const f0 = Math.sin(s.yaw), f1 = -Math.cos(s.yaw), r0 = Math.cos(s.yaw), r1 = Math.sin(s.yaw);
     // steering lock: never more than the tyres can hold at this speed, and a lazy wheel at speed
     const au = Math.abs(s.u), dMax = Math.min(0.62 * D.turn ** 0.5, 1.25 * mu * s.W / Math.max(au * au, 4));
     s.steer += (clamp(inp.steer || 0, -1, 1) - s.steer) * Math.min(1, dt * clamp(12.5 - m / 330, 5.5, 10)); const del = s.steer * dMax, cd = Math.cos(del), sd = Math.sin(del);
     // longitudinal: engine (power falls off towards top speed), brake, handbrake, rolling resistance
     let ax = 0, braking = 0;
-    if(thr > 0.01){ if(s.u < -0.6) braking = Math.max(braking, thr); else ax += D.accel * 1.06 * thr * (1 - Math.min(1, (s.u / (D.top * 1.03)) ** 2)); }
+    if(thr > 0.01){ if(s.u < -0.6) braking = Math.max(braking, thr); else ax += D.accel * 1.06 * (1 + 0.55 * bk) * thr * (1 - Math.min(1, (s.u / (D.top * 1.03 * (1 + 0.16 * bk) * (1 - 0.28 * ty))) ** 2)); }
     else if(thr < -0.01){ if(s.u > 0.6) braking = Math.max(braking, -thr); else ax -= 0.4 * D.accel * -thr * (1 - Math.min(1, (s.u / -9) ** 2)); }
     braking = Math.max(braking, brk);
     let decel = 0; if(braking > 0 || hand){ decel = Math.min(D.brake * braking + (hand ? 0.22 * D.brake : 0), mu * 1.05); }
     decel += 0.2 + 0.0009 * s.u * s.u * 0.1;                       // engine braking + rolling + a little air drag
+    if(ty > 0) decel += ty * 1.4 * sm(2, 18, Math.abs(s.u));                  // flat tyres drag
     // lateral: front and rear axle forces (bicycle model)
     const vf = s.v + s.a * s.r, vr = s.v - s.b * s.r, shF = clamp(0.5 - 0.5 * s.ax / (G * s.W) * 1.0, 0.3, 0.7), NF = m * G * shF, NR = m * G * (1 - shF);   // braking loads the front axle, accelerating the rear
     const vlongF = s.u * cd + vf * sd, vlatF = -s.u * sd + vf * cd, den = f => Math.max(Math.abs(f), 2.2);
@@ -71,7 +77,7 @@
     const FyF = -mu * NF * gripF * Math.tanh(3.2 * vlatF / den(vlongF)), FyR = -mu * NR * gripR * Math.tanh(3.2 * vr / den(s.u));
     // body-frame forces: engine acts along the body, tyre side forces along each wheel's own lateral axis (front one is turned by `del`)
     const Fx = m * ax - FyF * sd, Fyb = FyF * cd + FyR;
-    let du = Fx / m + s.v * s.r, dv = Fyb / m - s.u * s.r; const dr = (s.a * FyF * cd - s.b * FyR) / s.I;
+    let du = Fx / m + s.v * s.r, dv = Fyb / m - s.u * s.r; let dr = (s.a * FyF * cd - s.b * FyR) / s.I; if(ty > 0) dr += (s.tyreSide || 1) * ty * 0.55 * sm(2, 14, Math.abs(s.u));
     // braking / resistance never push through zero speed
     if(decel > 0){ const dd = decel * dt, dir = Math.abs(s.u) > 1e-3 ? sgn(s.u) : (ax !== 0 ? sgn(ax) : 1); if(Math.abs(s.u) <= dd && ax * dir <= 0.01){ s.u = 0; du = 0; } else du -= dir * decel; }
     s.ax += (du - s.ax) * Math.min(1, dt * 12); s.ay += (dv + s.u * s.r - s.ay) * Math.min(1, dt * 12);
@@ -249,5 +255,8 @@
     return de < -0.8 ? { thr: 0, steer, brake: clamp(-de * 0.3, 0, 1), hand: 0 } : { thr: clamp(de * 0.5, 0, 1), steer, brake: 0, hand: 0 };
   }
 
-  return { car, stepCar, followInputs, plane, stepPlane, planeParams, basis, euler, CL, AS, G, DT, clamp, wrapA };
+  /* TYRE DAMAGE (spike strips, see crime.js): `puncture` burns `amt` (0..1) of the tyres' health in one go and makes the car pull towards `side` (±1); at 1 the grip is 58 %, the top speed 72 %, and it drags + pulls hard. `repair` (H = send home, a rental coming back) clears it. */
+  function puncture(s, amt, side){ if(!s || s.kind !== 'car') return 0; const before = s.tyre || 0; s.tyre = clamp(before + amt, 0, 1); if(before === 0 || side) s.tyreSide = side ? (side < 0 ? -1 : 1) : (s.tyreSide || 1); return s.tyre - before; }
+  function repair(s){ if(s){ s.tyre = 0; } }
+  return { car, stepCar, followInputs, plane, stepPlane, planeParams, basis, euler, CL, AS, G, DT, clamp, wrapA, puncture, repair };
 });

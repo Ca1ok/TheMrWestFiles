@@ -116,6 +116,13 @@ void main(){ vec3 d = normalize(uF + uR * vP.x * uTan * uAsp + uU * vP.y * uTan)
   const PT_VS = `#version 300 es
 layout(location=0) in vec4 aS; uniform mat4 uVP; uniform vec3 uCam; uniform float uTime, uFall, uSize, uScale, uSpread; out float vA;
 void main(){ vec3 q = fract(aS.xyz + vec3(sin(uTime * 0.3 + aS.w * 20.0) * 0.02, uFall * uTime * 0.01 * (0.7 + aS.w * 0.6), cos(uTime * 0.25 + aS.w * 17.0) * 0.02)) - 0.5; vec3 wp = uCam + q * uSpread; vec4 c = uVP * vec4(wp, 1.0); gl_Position = c; gl_PointSize = clamp(uSize * uScale / max(c.w, 0.5), 1.0, 14.0); vA = 1.0 - smoothstep(0.2, 0.5, length(q)); }`;
+  /* RAIN: world-anchored streaks (a lattice of drops repeating every `uSpread` m round the camera, so they sweep past a moving car); 2 vertices per drop, the top end is slanted by the wind */
+  const RAIN_VS = `#version 300 es
+layout(location=0) in vec4 aS; uniform mat4 uVP; uniform vec3 uCam; uniform float uTime, uSpeed, uLen, uSpread, uWind; out float vA;
+void main(){ float e = float(gl_VertexID & 1); vec3 p = aS.xyz; p.y -= uSpeed * uTime * (0.9 + aS.w * 0.2) / uSpread; vec3 q = fract(p - uCam / uSpread) - 0.5; vec3 wp = uCam + q * uSpread + e * vec3(-uWind, 1.0, 0.0) * uLen;
+  gl_Position = uVP * vec4(wp, 1.0); vA = (1.0 - smoothstep(0.3, 0.5, length(q))) * mix(1.0, 0.2, e); }`;
+  const RAIN_FS = `#version 300 es
+precision mediump float; uniform vec4 uCol; in float vA; out vec4 oCol; void main(){ oCol = vec4(uCol.rgb, uCol.a * vA); }`;
   const PT_FS = `#version 300 es
 precision mediump float; in float vA; uniform vec4 uCol; out vec4 oCol; void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; float a = (1.0 - smoothstep(0.4, 1.0, d)) * vA; if(a < 0.02) discard; oCol = vec4(uCol.rgb, uCol.a * a); }`;
 
@@ -265,8 +272,8 @@ precision mediump float; in vec2 vUV; uniform sampler2D uTex; out vec4 oCol; voi
     const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)){ const m = gl.getShaderInfoLog(s); gl.deleteShader(s); throw new Error('shader: ' + m); } return s; };
     const prog = (vs, fs, names) => { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p); if(!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('link: ' + gl.getProgramInfoLog(p)); const u = {}; names.split(' ').forEach(n => { u[n] = gl.getUniformLocation(p, n); }); p.u = u; return p; };
     const ENV = 'uCam uSunDir uSunCol uSky uGround uFogCol uFogD uNight uTime uQ uShK uSP uSMVP uSMs uSM';
-    let pW, pA, pS, pP, pT, pI, pF;
-    function compile(){ pW = prog(WORLD_VS, WORLD_FS, 'uVP uFade uFadeDir ' + ENV); pA = prog(ACT_VS, ACT_FS, 'uVP uPiv uVeh ' + ENV); pS = prog(SKY_VS, SKY_FS, 'uF uR uU uCam uSunDir uZen uHor uSunCol uTan uAsp uNight uTime uCloud uQ'); pP = prog(PT_VS, PT_FS, 'uVP uCam uTime uFall uSize uScale uSpread uCol'); pT = prog(SCR_VS, SCR_FS, 'uVP uTex'); pI = prog(PROP_VS, PROP_FS, 'uVP uFar uTilt ' + ENV); pF = prog(FX_VS, FX_FS, 'uVP uScale uMax uLit uAdd'); }
+    let pW, pA, pS, pP, pT, pI, pF, pR;
+    function compile(){ pW = prog(WORLD_VS, WORLD_FS, 'uVP uFade uFadeDir ' + ENV); pA = prog(ACT_VS, ACT_FS, 'uVP uPiv uVeh ' + ENV); pS = prog(SKY_VS, SKY_FS, 'uF uR uU uCam uSunDir uZen uHor uSunCol uTan uAsp uNight uTime uCloud uQ'); pP = prog(PT_VS, PT_FS, 'uVP uCam uTime uFall uSize uScale uSpread uCol'); pR = prog(RAIN_VS, RAIN_FS, 'uVP uCam uTime uSpeed uLen uSpread uWind uCol'); pT = prog(SCR_VS, SCR_FS, 'uVP uTex'); pI = prog(PROP_VS, PROP_FS, 'uVP uFar uTilt ' + ENV); pF = prog(FX_VS, FX_FS, 'uVP uScale uMax uLit uAdd'); }
     compile();
     const emptyVAO = gl.createVertexArray();
     /* ---- quality tiers + sun shadow map ----
@@ -357,6 +364,11 @@ precision mediump float; in vec2 vUV; uniform sampler2D uTex; out vec4 oCol; voi
     G.particles = function(fx, scale){ if(!ptVAO){ const a = new Float32Array(PTN * 4); for(let i = 0; i < a.length; i++) a[i] = Math.random(); ptVAO = gl.createVertexArray(); ptBuf = gl.createBuffer(); gl.bindVertexArray(ptVAO); gl.bindBuffer(gl.ARRAY_BUFFER, ptBuf); gl.bufferData(gl.ARRAY_BUFFER, a, gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 16, 0); gl.bindVertexArray(null); }
       const c = fx.colors && fx.colors[0] || [1, 1, 1, 0.9]; gl.useProgram(pP); const u = pP.u; gl.uniformMatrix4fv(u.uVP, false, G.vp); gl.uniform3fv(u.uCam, G.cam); gl.uniform1f(u.uTime, G.time); gl.uniform1f(u.uFall, (fx.dir || -1) * -1 * 60 * Math.max(0.2, (fx.fall || 0.15) * 4)); gl.uniform1f(u.uSize, 0.35 + (fx.size || 0.012) * 40); gl.uniform1f(u.uScale, scale || 900); gl.uniform1f(u.uSpread, 46); gl.uniform4f(u.uCol, c[0], c[1], c[2], c[3]);
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, fx.blend === 'add' ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.bindVertexArray(ptVAO); gl.drawArrays(gl.POINTS, 0, PTN); gl.depthMask(true); gl.disable(gl.BLEND); };
+    /* ---- rain (weather.js rainFx → { alpha, len, speed, wind, n }): line streaks, depth-tested, 2 verts per drop ---- */
+    let rnVAO = null, RMAX = 1400;
+    G.rain = function(f, night){ if(!f || !pR) return; if(!rnVAO){ const a = new Float32Array(RMAX * 2 * 4); for(let i = 0; i < RMAX; i++){ const x = Math.random(), y = Math.random(), z = Math.random(), w = Math.random(); for(let k = 0; k < 2; k++){ a[(i * 2 + k) * 4] = x; a[(i * 2 + k) * 4 + 1] = y; a[(i * 2 + k) * 4 + 2] = z; a[(i * 2 + k) * 4 + 3] = w; } } rnVAO = gl.createVertexArray(); const b = gl.createBuffer(); gl.bindVertexArray(rnVAO); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, a, gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 16, 0); gl.bindVertexArray(null); }
+      const k = 1 - 0.55 * (night || 0); gl.useProgram(pR); const u = pR.u; gl.uniformMatrix4fv(u.uVP, false, G.vp); gl.uniform3fv(u.uCam, G.cam); gl.uniform1f(u.uTime, G.time); gl.uniform1f(u.uSpeed, f.speed); gl.uniform1f(u.uLen, f.len); gl.uniform1f(u.uSpread, 40); gl.uniform1f(u.uWind, f.wind); gl.uniform4f(u.uCol, 0.72 * k + 0.1, 0.8 * k + 0.1, 0.92 * k + 0.1, f.alpha);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.bindVertexArray(rnVAO); gl.drawArrays(gl.LINES, 0, Math.min(RMAX, f.n || 800) * 2); gl.depthMask(true); gl.disable(gl.BLEND); G.calls++; curW = false; };
     /* ---- fx sprites (fx.js: explosions, smoke, sparks): `a` = n × 8 floats (x y z size r g b a), one point sprite each; add = additive (fire, sparks) or normal blend (smoke, debris); scale = px per metre at 1 m
      * (cv.height / (2 tan(fov/2))); lit dims the normal-blend colours at night. Depth-tested against the world, never written. ---- */
     let fxVAO = null, fxBuf = null, fxCap = 0, fxMax = 64; try{ fxMax = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1] || 64; }catch(e){}
@@ -373,7 +385,7 @@ precision mediump float; in vec2 vUV; uniform sampler2D uTex; out vec4 oCol; voi
     G.screenFree = function(s){ gl.deleteTexture(s.tex); gl.deleteVertexArray(s.vao); gl.deleteBuffer(s.vb); gl.deleteBuffer(s.ib); };
     G.screensDraw = function(list){ if(!list.length) return; gl.useProgram(pT); gl.uniformMatrix4fv(pT.u.uVP, false, G.vp); gl.uniform1i(pT.u.uTex, 0); gl.activeTexture(gl.TEXTURE0); gl.disable(gl.CULL_FACE); list.forEach(s => { gl.bindTexture(gl.TEXTURE_2D, s.tex); gl.bindVertexArray(s.vao); gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0); G.calls++; }); gl.enable(gl.CULL_FACE); };
     G.lost = false; canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); G.lost = true; });
-    canvas.addEventListener('webglcontextrestored', () => { G.lost = false; for(const k in meshes) delete meshes[k]; ptVAO = null; fxVAO = null; compile(); try{ G.restoreQuality(); }catch(e){} if(G.onRestore) G.onRestore(); });
+    canvas.addEventListener('webglcontextrestored', () => { G.lost = false; for(const k in meshes) delete meshes[k]; ptVAO = null; fxVAO = null; rnVAO = null; compile(); try{ G.restoreQuality(); }catch(e){} if(G.onRestore) G.onRestore(); });
     G.destroy = function(){ try{ const x = gl.getExtension('WEBGL_lose_context'); if(x) x.loseContext(); }catch(e){} };
     return G;
   }
