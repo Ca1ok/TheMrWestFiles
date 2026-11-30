@@ -33,8 +33,8 @@ const { h, row, group, money, esc, num } = Kit, LB = OS.leaderboard, CATS = LB.c
 const GB = OS.gameBoards, GMETA = {}; GAME_MANIFEST.forEach(g => { GMETA[g.id] = g; }); const GIDS = ['all'].concat(OS.games.ids().filter(id => GMETA[id]));
 let gcat = 'all', grows = [], gAt = 0;
 let view = 'rank', cat = CATS[0].id, rows = [], allRows = [], loadedAt = 0, allAt = 0, gen = 0, sortKey = 'nw', sortDir = -1;
-const fmt = (c, v) => c.unit === 'money' ? money(v, { compact: Math.abs(v) >= 1e4, dp: 2 }) : c.unit === 'rate' ? (+v || 0).toFixed(1) + '/min' : num(v || 0);
-const full = (c, v) => c.unit === 'money' ? money(v || 0, { dp: 2 }) : c.unit === 'rate' ? (+v || 0).toFixed(1) + ' mol/min' : num(v || 0);
+const fmt = (c, v) => c.unit === 'money' ? money(v || 0, { dp: 2 }) : c.unit === 'rate' ? (+v || 0).toFixed(2) + '/min' : num(v || 0);   // always the full, exact value (no K/M/B abbreviations)
+const full = (c, v) => c.unit === 'money' ? money(v || 0, { dp: 2 }) : c.unit === 'rate' ? (+v || 0).toFixed(2) + ' mol/min' : num(v || 0);
 const medal = ['#f3c64a', '#c9d1db', '#d99a64'];
 const A = Kit.app({ title: 'Leaderboard', right: [{ icon: 'refresh', label: 'Refresh', onClick: () => { if(window.__lbLoad) window.__lbLoad(true); } }], build: (body) => {
   const me = () => OS.auth.user(); window.__lbLoad = load;   // `me` must exist before Kit.seg() (it can fire paint() while building) · `load` is hoisted, the header Refresh button lives outside build()
@@ -71,9 +71,9 @@ const A = Kit.app({ title: 'Leaderboard', right: [{ icon: 'refresh', label: 'Ref
   }
   /* ---- rankings ---- */
   function subline(c, p){
-    const m = v => money(v || 0, { compact: true });
+    const m = v => money(v || 0, { dp: 2 });
     return ({ nw: (() => { const oth = Math.max(0, (p.nw || 0) - (p.value || 0) - (p.stk || 0) - (p.re || 0) - (p.inv || 0)); return 'Bank ' + m(p.value) + ' · Stocks ' + m(p.stk) + ' · Property ' + m(p.re) + ' · Items ' + m(p.inv) + (oth >= 1 ? ' · Vehicles ' + m(oth) : ''); })(), cash: 'Net worth ' + m(p.nw), re: (p.props || 0) + ' propert' + (p.props === 1 ? 'y' : 'ies') + ' owned', stk: 'Net worth ' + m(p.nw), inv: (p.els || 0) + ' different element' + (p.els === 1 ? '' : 's') + ' held', disc: num(p.runs || 0) + ' reactions run',
-      runs: num(p.disc || 0) + ' discoveries', props: 'Property worth ' + m(p.re), els: num(p.disc || 0) + ' compounds discovered', fac: num(p.made || 0) + ' mol made in total', made: (p.fac || 0).toFixed(1) + ' mol/min now' })[c.id] || null;
+      runs: num(p.disc || 0) + ' discoveries', props: 'Property worth ' + m(p.re), els: num(p.disc || 0) + ' compounds discovered', fac: num(p.made || 0) + ' mol made in total', made: (p.fac || 0).toFixed(2) + ' mol/min now' })[c.id] || null;
   }
   function paintRank(){
     const c = current(), all = byField(withMe(rows).filter(r => c.unit === 'money' || (r[c.field] || 0) > 0), c.field).slice(0, SHOWN), u = me(), uid = u ? u.uid : null; hero.innerHTML = ''; pod.innerHTML = ''; list.innerHTML = '';
@@ -118,6 +118,8 @@ const A = Kit.app({ title: 'Leaderboard', right: [{ icon: 'refresh', label: 'Ref
     paint(); const at = view === 'games' ? gAt : view === 'rank' ? loadedAt : allAt; foot.textContent = at ? 'Updated ' + new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ' · rankings refresh as players save' : '';
   }
   const soft = Kit.debounce(() => { if(loadedAt || allAt) paint(); }, 700);
+  const onBoard = Kit.debounce(() => load(true), 150); Kit.live('board', onBoard);                        // your own record was just published → re-read the board now
+  const poll = setInterval(() => { if(!document.hidden) load(false); }, 10000); window.addEventListener('pagehide', () => clearInterval(poll));   // other players' records: every 10 s
   ['cash', 'inv', 'stock', 'props', 'lab', 'factory', 'games'].forEach(e => Kit.live(e, soft));
   const tick = setInterval(() => { if(!document.hidden && (loadedAt || allAt)) paint(); }, 5000); window.addEventListener('pagehide', () => clearInterval(tick));
   Kit.live('auth', () => { paintGuest(); load(true); });

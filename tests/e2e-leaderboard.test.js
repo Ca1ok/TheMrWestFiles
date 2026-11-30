@@ -32,6 +32,15 @@ async function playThrough(pg, name){ await pg.waitForSelector('#onb .card', { t
     const fr = pg.frames().find(f => /Leaderboard\.html/.test(f.url())); assert.ok(fr, 'Leaderboard frame');
     for(const lbl of ['Mini-games', 'All players', 'Rankings']){ await fr.click('.seg button:has-text("' + lbl + '")'); await fr.waitForTimeout(1500); log('✓ tab', lbl, '→', (await fr.evaluate(() => document.body.innerText)).replace(/\s+/g, ' ').slice(0, 140)); }
     await fr.click('[aria-label="Refresh"], button:has-text("Refresh")').catch(() => log('  (no refresh btn by label)'));
+    // a new record is on the public board straight away, and the open Leaderboard re-reads it without a click
+    await fr.click('.seg button:has-text("Mini-games")'); await fr.waitForTimeout(800);
+    const t0 = Date.now(); await pg.evaluate(() => OS.games.submit('reaction', 900));
+    await pg.waitForFunction(() => true); let seen = false; for(let i = 0; i < 20 && !seen; i++){ await pg.waitForTimeout(150); seen = !!(tree.gameScores && tree.gameScores.reaction && tree.gameScores.reaction.u1); }
+    assert.ok(seen, 'record not on the board'); log('✓ record published', Date.now() - t0, 'ms after it was set');
+    await fr.waitForFunction(() => /900/.test(document.body.innerText), null, { timeout: 4000 }).catch(() => {}); const txt = await fr.evaluate(() => document.body.innerText);
+    log(/900/.test(txt) ? '✓' : '✗', 'open Leaderboard shows the new record without a refresh'); assert.ok(/900/.test(txt));
+    await fr.click('.seg button:has-text("Rankings")'); await fr.waitForTimeout(1200); const rk = await fr.evaluate(() => document.body.innerText);
+    assert.ok(!/\$[\d.]+[KMBT]\b/.test(rk), 'abbreviated money still shown: ' + rk.slice(0, 200)); log('✓ no K/M/B abbreviations in rankings:', rk.replace(/\s+/g, ' ').match(/\$[\d,]+(\.\d+)?/g)?.slice(0, 3));
     log('errors:', JSON.stringify(errs.filter(e => !/Failed to load resource|net::ERR/.test(e)).slice(0, 5)));
   } finally { await browser.close(); srv.close(); }
 })().catch(e => { console.error('FAILED', e.message); process.exit(1); });

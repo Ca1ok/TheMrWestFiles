@@ -258,9 +258,9 @@
     setRoute: FAC.setRoute, setPrice: FAC.setPrice, sellNow: FAC.sellNow, remove: FAC.remove, collect: FAC.collect, withdraw: FAC.withdraw, claim: FAC.claim, market: { listings: FAC.market.listings, buy: FAC.market.buy } };
 
   /* ---------------- leaderboard (its own app; the Bank no longer ranks anyone) ---------------- */
-  const LBC = new Map();                                              // one query per category, cached for 30 s, so opening and flipping tabs costs almost nothing
+  const LBC = new Map(); K.on('board', () => LBC.clear());                                              // one query per category, cached for 30 s, so opening and flipping tabs costs almost nothing
   async function lbRaw(){                                           // ONE read of every player's record, cached 30 s; every category and the table are ranked from it
-    const hit = LBC.get('raw'); if(hit && Date.now() - hit.at < 30000) return hit.rows;
+    const hit = LBC.get('raw'); if(hit && Date.now() - hit.at < 10000) return hit.rows;
     try{ await K.cloud.publishBoard(true); }catch(e){}
     const rows = await K.cloud.leaderboardRaw(); LBC.set('raw', { at: Date.now(), rows }); return rows;
   }

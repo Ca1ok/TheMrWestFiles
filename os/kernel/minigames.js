@@ -29,13 +29,13 @@
     const t = GS.TABLE[id], pts = GS.clampPoints(id, raw), hi = hiMap(), prev = hi[id] ? hi[id].s : 0;
     if(pts < t.min || pts <= 0) return no('You need at least ' + t.min + ' points to earn.', { points: pts, min: t.min, par: t.par, best: { s: prev, prev, isNew: false } });
     const base = GS.baseFor(id, pts, maxBase()), r = K.award(id, base), isNew = pts > prev;
-    if(isNew){ hi[id] = { s: pts, t: K.now(), p: hi[id] ? hi[id].p || 0 : 0 }; K.touch('games'); schedulePublish(id); }
+    if(isNew){ hi[id] = { s: pts, t: K.now(), p: hi[id] ? hi[id].p || 0 : 0 }; K.touch('games'); schedulePublish(id); try{ C.publishBoard && C.publishBoard(true); }catch(e){} }
     return { ok: true, paid: true, points: pts, min: t.min, par: t.par, base, amount: r.amount, bonus: r.bonus, drop: r.drop, earnedToday: r.earnedToday, softcap: r.softcap, capped: base >= maxBase() - 0.005, best: { s: isNew ? pts : prev, prev, isNew }, total: total() };
   }
 
   /* ---- publish personal bests to the public board (raise-only; needs a signed-in account with a display name) ---- */
   const pending = new Set(); let pubT = null, pubBusy = false;
-  function schedulePublish(id){ if(id) pending.add(id); clearTimeout(pubT); pubT = setTimeout(flushPublish, 2500); }
+  function schedulePublish(id){ if(id) pending.add(id); clearTimeout(pubT); pubT = setTimeout(flushPublish, 0); }   // a new record is published at once
   const ready = () => C.signedIn() && K.loaded && C.db && K.S.meta.name && !K.sessionLost && typeof firebase !== 'undefined';
   async function putScore(id, node){
     const ref = C.db.ref('gameScores/' + id + '/' + C.user.uid);
@@ -54,7 +54,7 @@
       for(const id of ids){ const h = hiMap()[id]; if(!h || h.s <= (h.p || 0)) continue; if(await putScore(id, { n: K.S.meta.name, s: h.s, t: TS })){ h.p = h.s; changed = true; BC.clear(); } else pending.add(id); }
       const tot = total(), g = K.gameDay();
       if(tot > 0 && tot > (g.pAll || 0)){ if(await putScore('all', { n: K.S.meta.name, s: tot, t: TS, c: Object.keys(hiMap()).length })){ g.pAll = tot; changed = true; BC.clear(); } }
-      if(changed) K.touch('games');
+      if(changed){ K.touch('games'); BC.clear(); K.emit('board'); }          // the board you are looking at refreshes the moment your record lands
     }catch(e){ D.error('minigames.flushPublish', e); }
     finally{ pubBusy = false; if(pending.size) { clearTimeout(pubT); pubT = setTimeout(flushPublish, 30000); } }
   }
@@ -64,10 +64,10 @@
   { const setName = C.setName; C.setName = async function(){ const r = await setName.apply(this, arguments); publishAll(); return r; }; }
 
   /* ---- reading the boards ---- */
-  const BC = new Map();
+  const BC = new Map(); K.on('board', () => BC.clear());
   async function list(id, n){
     id = String(id || 'all'); if(id !== 'all' && !GS.has(id)) return []; n = Math.max(5, Math.min(50, n || 25)); const key = id + ':' + n, hit = BC.get(key);
-    if(hit && Date.now() - hit.at < 30000) return hit.rows; if(!C.db) return [];
+    if(hit && Date.now() - hit.at < 10000) return hit.rows; if(!C.db) return [];
     try{
       if(ready()) await flushPublish();                                                                         // your own latest best shows up even if it was only queued a moment ago
       const s = await C.db.ref('gameScores/' + id).orderByChild('s').limitToLast(n).once('value'), rows = [];

@@ -119,7 +119,7 @@
     try{ p = C.db.ref().update(paths); }catch(e){ clearTimeout(wd); return failed(e, paths, fields, node); }   // the SDK throws synchronously for undefined / NaN
     return p.then(() => { clearTimeout(wd); if(node) K.ledger.confirm(node); saved(); return true; }, e => { clearTimeout(wd); return failed(e, paths, fields, node); });
   }
-  function saved(){ retryMs = 0; C.lastErr = null; C.badFields = {}; K.emit('sync', 'saved'); try{ publishBoard(); }catch(e){ D.error('cloud.publishBoard', e); } }
+  function saved(){ retryMs = 0; C.lastErr = null; C.badFields = {}; K.emit('sync', 'saved'); try{ publishBoard(true); }catch(e){ D.error('cloud.publishBoard', e); } }
   async function failed(e, paths, fields, node){
     const code = (e && e.code) || '', msg = (e && e.message) || String(e);
     D.error('cloud.save', e, { code, fields, bytes: sizesOf(paths), online: navigator.onLine, connected: C.connected });
@@ -264,7 +264,7 @@
     const now = Date.now();
     if(force ? (now - lbAt < 4000 && sig === lbLast) : (now - lbAt < CFG.leaderboardEveryMs || sig === lbLast)) return;
     lbAt = now; lbLast = sig; e.updatedAt = firebase.database.ServerValue.TIMESTAMP;
-    try{ return C.db.ref('leaderboard/' + C.user.uid).set(e).catch(err => { lbLast = ''; D.error('cloud.publishBoard', err, { code: err && err.code, entry: D.summarize ? D.summarize(e) : undefined }); }); }
+    try{ return C.db.ref('leaderboard/' + C.user.uid).set(e).then(() => { try{ K.emit('board'); }catch(_){} }).catch(err => { lbLast = ''; D.error('cloud.publishBoard', err, { code: err && err.code, entry: D.summarize ? D.summarize(e) : undefined }); }); }
     catch(err){ lbLast = ''; D.error('cloud.publishBoard', err, { entry: D.summarize ? D.summarize(e) : undefined }); }
   }
   C.publishBoard = publishBoard;
