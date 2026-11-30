@@ -54,6 +54,9 @@ const REACTION_CATALOGUE = [
   { id: 'cao-water', tier: 2, name: 'Slaking lime: CaO + H₂O', in: { keys: ['CaO', 'H2O'], T: 300, P: 1 }, ok: true, eq: /CaO \+ H₂O → Ca\(OH\)₂/, dH: { per: 'CaO', ref: -65.2, tol: 2 }, obs: 'Hisses, steams; mixture gets very hot.', src: 'ΔHf: Ca(OH)₂ −986.1, CaO −635.1, H₂O(l) −285.8' },
   { id: 'cu-nh3', tier: 2, name: 'Complex ion: Cu²⁺ + NH₃', in: { keys: ['CuSO4', 'NH3'], T: 300, P: 1 }, ok: false, notModelled: true, obs: 'Pale-blue precipitate, then deep-blue [Cu(NH₃)₄]²⁺.', src: 'Textbook' },
   { id: 'fe-scn', tier: 2, name: 'Complex ion: Fe³⁺ + SCN⁻', in: { keys: ['FeCl3', 'KSCN'], T: 300, P: 1 }, ok: false, notModelled: true, obs: 'Blood-red [Fe(SCN)]²⁺.', src: 'Textbook' },
-  { id: 'al-oh-amph', tier: 2, name: 'Amphoteric hydroxide: Al(OH)₃ + NaOH', in: { keys: ['Al(OH)3', 'NaOH'], T: 300, P: 1 }, ok: false, notModelled: true, obs: 'White precipitate redissolves in excess NaOH.', src: 'Textbook' }
+  { id: 'al-oh-amph', tier: 2, name: 'Amphoteric hydroxide: Al(OH)₃ + NaOH', in: { keys: ['Al(OH)3', 'NaOH'], T: 300, P: 1 }, ok: true, eq: /Al\(OH\)₃ \+ NaOH → NaAl\(OH\)₄/, obs: 'White precipitate redissolves in excess NaOH as the aluminate ion.', src: 'Textbook (Bayer process)' },
+  { id: 'cu-hno3', tier: 2, name: 'Oxidising acid: Cu + HNO₃', in: { keys: ['Cu', 'HNO3'], T: 300, P: 1 }, ok: true, eq: /Cu \+ 4 HNO₃ → Cu\(NO₃\)₂ \+ 2 NO₂ \+ 2 H₂O/, obs: 'Copper dissolves to a blue solution with brown NO₂ — no hydrogen, because HNO₃ (not H⁺) is the oxidiser.', src: 'Textbook' },
+  { id: 'au-aqua-regia', tier: 3, name: 'Aqua regia dissolves gold', in: { keys: ['Au', 'HNO3', 'HCl'], T: 300, P: 1 }, ok: true, eq: /Au \+ HNO₃ \+ 4 HCl → HAuCl₄ \+ NO \+ 2 H₂O/, obs: 'Neither acid dissolves gold alone; together they form HAuCl₄.', src: 'Textbook' },
+  { id: 'au-hno3-noble', tier: 2, name: 'Gold resists nitric acid alone', in: { keys: ['Au', 'HNO3'], T: 300, P: 1 }, ok: false, notModelled: true, obs: 'No reaction.', src: 'Textbook' }
 ];
 if(typeof module !== 'undefined' && module.exports) module.exports = REACTION_CATALOGUE;

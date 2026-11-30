@@ -18,8 +18,8 @@ Chem.registryList().forEach(r => {
 });
 assert(staged > 80, 'most compounds get a staged plant (' + staged + ' staged, ' + plain + ' plain)');
 const names = f => sheet(f).reactors.map(x => x.main).join('>');                       // spot checks: the staging follows real chemistry
-assert.strictEqual(names('HNO3'), 'NH3>NO>NO2>HNO3'); assert.strictEqual(names('H2SO4'), 'SO3>H2SO4'); assert.strictEqual(names('CuSO4'), 'CuO>SO3>H2SO4>CuSO4'); assert.strictEqual(names('NH4Cl'), 'NH3>HCl>NH4Cl'); assert.strictEqual(names('Na2SO4'), 'SO3>H2SO4>Na2SO4'); assert.strictEqual(names('Ca(OH)2'), 'CaO>Ca(OH)2');
+assert.strictEqual(names('HNO3'), 'NH3>NO>NO2>HNO3'); assert.strictEqual(names('H2SO4'), 'SO3>H2SO4'); assert.strictEqual(names('CuSO4'), 'SO3>H2SO4>CuSO4'); assert.strictEqual(names('NH4Cl'), 'NH3>HCl>NH4Cl'); assert.strictEqual(names('Na2SO4'), 'SO3>H2SO4>Na2SO4'); assert.strictEqual(names('Ca(OH)2'), 'CaO>Ca(OH)2');
 // a graph with an auto recipe id survives a round trip (the id is re-derived from WestLab, never stored as data)
-const cu = F.graphFromSheet(sheet('CuSO4')); assert(cu.nodes.some(n => n.t === 'rx' && /^CuO<Cu\+O2$/.test(n.rc)));
+const cu = F.graphFromSheet(sheet('CuSO4')); assert(cu.nodes.some(n => n.t === 'rx' && /^CuSO4<Cu\+H2SO4$/.test(n.rc)));
 assert.strictEqual(F.recipeOf('CuSO4<CuO+H2SO4', compOf, undefined, lab).eq.replace(/\s/g, ''), 'CuO+H₂SO₄→CuSO₄+H₂O'); assert.strictEqual(F.recipeOf('CuSO4<Au+Hg', compOf, undefined, lab), null, 'a made-up recipe id is refused');
 console.log('autoroute ok (' + staged + ' staged plants, ' + plain + ' built straight from the elements)');
