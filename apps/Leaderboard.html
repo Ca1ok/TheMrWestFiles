@@ -36,12 +36,12 @@ let view = 'rank', cat = CATS[0].id, rows = [], allRows = [], loadedAt = 0, allA
 const fmt = (c, v) => c.unit === 'money' ? money(v, { compact: Math.abs(v) >= 1e4, dp: 2 }) : c.unit === 'rate' ? (+v || 0).toFixed(1) + '/min' : num(v || 0);
 const full = (c, v) => c.unit === 'money' ? money(v || 0, { dp: 2 }) : c.unit === 'rate' ? (+v || 0).toFixed(1) + ' mol/min' : num(v || 0);
 const medal = ['#f3c64a', '#c9d1db', '#d99a64'];
-const A = Kit.app({ title: 'Leaderboard', right: [{ icon: 'refresh', label: 'Refresh', onClick: () => load(true) }], build: (body) => {
+const A = Kit.app({ title: 'Leaderboard', right: [{ icon: 'refresh', label: 'Refresh', onClick: () => { if(window.__lbLoad) window.__lbLoad(true); } }], build: (body) => {
+  const me = () => OS.auth.user(); window.__lbLoad = load;   // `me` must exist before Kit.seg() (it can fire paint() while building) · `load` is hoisted, the header Refresh button lives outside build()
   const seg = Kit.seg([{ id: 'rank', label: 'Rankings' }, { id: 'games', label: 'Mini-games' }, { id: 'all', label: 'All players' }], view, v => { view = v; paint(); load(false); });
   const guest = h('div'), cats = h('div', { class: 'cats' }), hero = h('div'), pod = h('div', { class: 'pod' }), list = h('div'), tableBox = h('div'), foot = h('div', { class: 'foot upd' });
   body.append(seg, h('div', { style: { height: '12px' } }), guest, cats, hero, pod, list, tableBox, foot);
-  OS.on('focus', hint);
-  const me = () => OS.auth.user();
+  OS.on('focus', () => { if(!document.hidden) load(false); });   // was OS.on('focus', hint) — `hint` never existed, the ReferenceError aborted build() and left every later const uninitialised
   const current = () => CATS.find(c => c.id === cat);
   /* your own row always uses your live numbers (no waiting for the server) */
   function withMe(src, field){
