@@ -32,6 +32,7 @@ const SYNTH_CATALOG = [
   ['Sulfuric acid', 'OS(=O)(=O)O', 'acid-strong dehydrating w', { k: 'H2SO4', tb: 610, tm: 283 }],
   ['Phosphoric acid', 'OP(=O)(O)O', 'acid-mid dehydrating w', { k: 'H3PO4', tb: 431, tm: 315 }],
   ['Nitric acid', 'O[N+](=O)[O-]', 'acid-strong nitrating ox-strong w', { k: 'HNO3', tb: 356, tm: 231 }],
+  ['Nitronium hydrogen sulfate', 'O=[N+]=O.OS(=O)(=O)[O-]', 'acid-strong nitrating ox-strong w', { k: 'NO2HSO4', tb: 700, tm: 300 }],   // the NO2+ of a mixed acid (made in WestLab from HNO3 + H2SO4)
   ['p-Toluenesulfonic acid', 'Cc1ccc(cc1)S(=O)(=O)O', 'acid-strong w', { tb: 9999, tm: 379, buy: true }],
   ['Sodium hydroxide', '[Na+].[OH-]', 'base-strong w', { k: 'NaOH', tb: 1661, tm: 591 }],
   ['Potassium hydroxide', '[K+].[OH-]', 'base-strong w', { k: 'KOH', tb: 1600, tm: 633 }],
