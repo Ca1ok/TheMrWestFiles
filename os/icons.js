@@ -78,6 +78,7 @@ const OS_APPS = [
   { id:'RealEstate', name:'Assets', file:'RealEstate.html', g:['#c98a62','#7b4b31'], glyph:'home'     },
   { id:'Bank',       name:'Bank',        file:'Bank.html',       g:['#4a6fa8','#22375e'], glyph:'bank'     },
   { id:'Games',      name:'Games',       file:'Games.html',      g:['#b36be0','#5a2f9a'], glyph:'games'    },
+  { id:'Work',       name:'Work',        file:'Work.html',       g:['#e0a43b','#9a6a1c'], glyph:'games'    },
   { id:'WestFactory', name:'WestFactory', file:'WestFactory.html', g:['#d9774e','#7a3320'], glyph:'factory' },
   { id:'Arcade',     name:'Arcade',      file:'Arcade.html',     g:['#ff4fd8','#3a1a8c'], glyph:'arcade'   },
   { id:'Photos',     name:'Photos',      file:'Photos.html',     g:['#f4a35a','#c23b6b'], glyph:'photos'   },

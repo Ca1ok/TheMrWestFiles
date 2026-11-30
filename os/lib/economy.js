@@ -13,7 +13,7 @@
   const SUPPLY = 1e16;                                                  // $100,000,000,000,000 in cents
   const SEED = { pool: 8.3e15, arcade: 2.5e13, bank: 2e14, gov: 1.475e15, city: 0 };   // $83T market reserve · $250B casino bankroll · $2T lending capital · $14.75T treasury (pays public jobs) · city starts empty. Sums to exactly SUPPLY; every seed stays below 2^53 so the audit's derived balances stay exact
   const MAXACCT = 9e15;                                                 // a single balance must stay a safe integer (JS/Firebase numbers are exact to 9.007e15)
-  const PLAYER_CAP = 5e15;                                              // no player or bot may hold more than $50 trillion (the wealth tax keeps real balances far below this)
+  const PLAYER_CAP = 9e15;                                              // no player or bot may hold more than $50 trillion (the wealth tax keeps real balances far below this)
   const DEFAULTS = {
     taxBp: 400,               // 4% universal tax on every flow between a player and the market pool / casino (gov takes it)
     startGrant: 10000000,     // $100,000 welcome grant (paid by the pool)
@@ -26,7 +26,7 @@
     propTaxBpDay: 3,          // property tax = 0.03% of value per day
     wealthFree: 25000000,     // cash above $250,000 is taxed daily, in marginal brackets (see wealthTax): [multiple of wealthFree, daily rate in basis points]
     wealthBrackets: [[1, 50], [10, 150], [100, 400], [1000, 800], [10000, 1500], [100000, 2500], [1000000, 4000]],
-    maxAcct: 5e15,            // a single player's cash is capped at $50T
+    maxAcct: 9e15,            // a single player's cash is capped at $90T (9e15 cents is the largest exact integer)
     earnPerDay: 10000000,     // THE BROWSER-EDIT LIMIT: net money a player may ever draw from the market pool is capped at (grant + $100,000 × days since the account was created)
     earnSlack: 100000,        // + $1,000 of slack
     licFee: 5000000,          // a building licence from the council costs $50,000 and lasts licDays

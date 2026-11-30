@@ -14,7 +14,7 @@ const DAY = 86400000, TODAY = `(now - now % ${DAY})`;
 /* config numbers: eco/cfg overrides the default baked in here (the defaults match os/lib/economy.js DEFAULTS) */
 const cfg = (k, d) => `(root.child('eco/cfg/${k}').exists() ? root.child('eco/cfg/${k}').val() : ${d})`;
 const TAX = cfg('taxBp', 400), DUTY = cfg('dutyBp', 200), SELLBP = cfg('sellBp', 9000), GRACE = `(${cfg('graceHours', 24)} * 3600000)`;
-const START = cfg('startGrant', 10000000), OGX = cfg('ogExtra', 5000000), POOLD = cfg('poolDaily', 500000000), MAXACCT = cfg('maxAcct', 5000000000000000), EPD = cfg('earnPerDay', 10000000), SLACK = cfg('earnSlack', 100000), HDIV = cfg('homelessPoolDiv', 10), MFEE = cfg('marketFeeBp', 500);
+const START = cfg('startGrant', 10000000), OGX = cfg('ogExtra', 5000000), POOLD = cfg('poolDaily', 500000000), MAXACCT = cfg('maxAcct', 9000000000000000), EPD = cfg('earnPerDay', 10000000), SLACK = cfg('earnSlack', 100000), HDIV = cfg('homelessPoolDiv', 10), MFEE = cfg('marketFeeBp', 500);
 const ARC = k => `root.child('arcadeConfig/${k}')`;
 const ARC_STAKE = `(${ARC('betCap')}.exists() ? ${ARC('betCap')}.val() * 100 : 2500000)`;
 const ARC_WIN = `(${ARC('betCap')}.exists() ? ${ARC('betCap')}.val() * 100 * (${ARC('maxMult')}.exists() ? ${ARC('maxMult')}.val() : 100) : 250000000)`;

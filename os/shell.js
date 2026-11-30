@@ -78,7 +78,7 @@
   /* The stock desktop (cells are page/row/col on a ~10×5 grid; smaller screens clamp or first-fit via pack()). Apps listed here that are also in the dock are skipped by loadLayout. */
   /* Roomy screens (≥ 10 × 5 cells) get a designed home page: a 4×3 block of app icons on the left, then a column of widgets, the Wanted poster on the right and a strip along the bottom — nothing overlaps, every edge lines up.
    * Smaller screens (phones, short windows) get the same items in reading order and pack() first-fits them over as many pages as needed. */
-  const BLOCK = ['Stocks', 'WestShop', 'WestLab', 'WestFactory', 'Bank', 'RealEstate', 'Photos', 'Preview', 'Games', 'Arcade', 'Leaderboard', 'Notes'];
+  const BLOCK = ['Stocks', 'WestShop', 'WestLab', 'WestFactory', 'Bank', 'RealEstate', 'Photos', 'Preview', 'Games', 'Work', 'Arcade', 'Leaderboard', 'Notes'];
   const ROOMY = { apps: [['WestReport', 3, 3]], wids: [['stocks', 'x3', 3, 0], ['news', 's', 0, 4], ['element', 'h', 2, 4], ['realestate', 's', 3, 4], ['wanted', 'l', 0, 6], ['bank', 'h', 4, 6], ['messages', 'h', 4, 8]] };
   const NARROW = [['a', 'Stocks', 0, 0], ['a', 'WestShop', 0, 1], ['a', 'Bank', 0, 2], ['a', 'Games', 0, 3], ['a', 'WestLab', 1, 0], ['a', 'WestFactory', 1, 1], ['a', 'Photos', 1, 2], ['a', 'Arcade', 1, 3], ['w', 'news', 's', 2, 0], ['w', 'realestate', 's', 2, 2], ['w', 'bank', 'h', 4, 0], ['w', 'messages', 'h', 4, 2],
     ['a', 'Notes', 0, 0, 1], ['a', 'Leaderboard', 0, 1, 1], ['a', 'Preview', 0, 2, 1], ['a', 'WestReport', 0, 3, 1], ['w', 'stocks', 'x3', 1, 0, 1], ['w', 'games', 'xs', 1, 3, 1], ['w', 'element', 'h', 3, 0, 1]];     // phones / short windows: two pages, [kind, id, (size,) row, col, (page)]

@@ -28,5 +28,5 @@ assert.strictEqual(E.invariant(db.eco.acct[pB]), 0); Object.assign(db.world.own[
 for(let i = 0; i < 6 * 30; i++){ t += 10 * 60000; S.step(db, t, 9000 + i); assert.ok(E.audit(db).ok, 'audit (broke tenant) ' + i); }
 assert.ok(!db.world.own[h2].t || db.world.own[h2].t !== pB, 'a tenant with no cash is evicted after the grace period');
 // 3 ── payout band: a par run must beat a day of rent in the cheapest house by a wide margin, but never approach the daily pool limit
-const par = GS.baseFor('reaction', 700, 120); assert.ok(par > 7 && par < 9.5, 'par base ≈ 8, got ' + par);
+const par = GS.baseFor('reaction', 700, 360); assert.ok(par > 22 && par < 26, 'par base ≈ 24, got ' + par);
 console.log('money-flows ok — par base', par, '· auto-rent audited over 3 days');
