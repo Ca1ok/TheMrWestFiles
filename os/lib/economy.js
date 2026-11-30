@@ -18,6 +18,7 @@
     taxBp: 400,               // 4% universal tax on every flow between a player and the market pool / casino (gov takes it)
     startGrant: 10000000,     // $100,000 welcome grant (paid by the pool)
     ogExtra: 5000000,         // +$50,000 for OG players
+    ogItems: 30000000,        // +$300,000 of extra earning allowance for OG players only, so the free 10 mol gold + 10 mol silver (≈ $264k) can actually be sold
     botGrant: 10000000,       // every bot is born with $100,000 from the pool
     dutyBp: 200,              // 2% stamp duty on every house sale (gov)
     sellBp: 9000,             // the city buys a house back at 90% of its value
@@ -65,7 +66,7 @@
     return Math.floor(tax);
   }
   /* how much more the pool may pay this account, ever (the rules enforce this; the client clamps to it so a legitimate save is never refused) */
-  const allowance = (cfg, c0, now) => cfg.startGrant + cfg.ogExtra + cfg.earnSlack + cfg.earnPerDay * Math.max(0, now - c0) / 86400000;
+  const allowance = (cfg, c0, now, og) => cfg.startGrant + cfg.ogExtra + cfg.earnSlack + (og ? (cfg.ogItems == null ? 30000000 : cfg.ogItems) : 0) + cfg.earnPerDay * Math.max(0, now - c0) / 86400000;
   const toCents = d => Math.round(d * 100), toDollars = c => c / 100;
 
   /* audit: add everything up. `db` = { eco:{acct, inbox, dead}, ... }. Returns the derived system balances and whether supply is intact. */

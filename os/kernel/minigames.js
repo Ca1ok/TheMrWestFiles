@@ -67,7 +67,7 @@
   const BC = new Map(); K.on('board', () => BC.clear());
   async function list(id, n){
     id = String(id || 'all'); if(id !== 'all' && !GS.has(id)) return []; n = Math.max(5, Math.min(50, n || 25)); const key = id + ':' + n, hit = BC.get(key);
-    if(hit && Date.now() - hit.at < 10000) return hit.rows; if(!C.db) return [];
+    if(hit && Date.now() - hit.at < 30000) return hit.rows; if(!C.db) return [];
     try{
       if(ready()) await flushPublish();                                                                         // your own latest best shows up even if it was only queued a moment ago
       const s = await C.db.ref('gameScores/' + id).orderByChild('s').limitToLast(n).once('value'), rows = [];

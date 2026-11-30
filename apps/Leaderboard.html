@@ -118,8 +118,10 @@ const A = Kit.app({ title: 'Leaderboard', right: [{ icon: 'refresh', label: 'Ref
     paint(); const at = view === 'games' ? gAt : view === 'rank' ? loadedAt : allAt; foot.textContent = at ? 'Updated ' + new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ' · rankings refresh as players save' : '';
   }
   const soft = Kit.debounce(() => { if(loadedAt || allAt) paint(); }, 700);
-  const onBoard = Kit.debounce(() => load(true), 150); Kit.live('board', onBoard);                        // your own record was just published → re-read the board now
-  const poll = setInterval(() => { if(!document.hidden) load(false); }, 10000); window.addEventListener('pagehide', () => clearInterval(poll));   // other players' records: every 10 s
+  /* Firebase budget (free plan: 10 GB/month download): your OWN new record needs no download — it is merged into the lists from your live numbers the instant it is set (withMe / GB.mine) and was already pushed to the database. Only OTHER players' records need a read (one read of every player's ~250-byte record), so: re-read at most every 30 s, only while this window is visible AND you used it in the last 5 min. */
+  Kit.live('board', Kit.debounce(() => { if(loadedAt || allAt || gAt) paint(); }, 150));
+  let lastAct = Date.now(); ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(e => window.addEventListener(e, () => { lastAct = Date.now(); }, { passive: true }));
+  const poll = setInterval(() => { if(!document.hidden && Date.now() - lastAct < 300000) load(false); }, 30000); window.addEventListener('pagehide', () => clearInterval(poll));
   ['cash', 'inv', 'stock', 'props', 'lab', 'factory', 'games'].forEach(e => Kit.live(e, soft));
   const tick = setInterval(() => { if(!document.hidden && (loadedAt || allAt)) paint(); }, 5000); window.addEventListener('pagehide', () => clearInterval(tick));
   Kit.live('auth', () => { paintGuest(); load(true); });

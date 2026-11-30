@@ -31,8 +31,10 @@
     sell(key, n){
       const type = K.kindOf(key), k = type === 'compound' ? Chem.speciesOf(key).key : key; n = Math.floor(n);
       if(!(n >= 1) || K.qty(type, k) < n) return no('You don’t own that many.');
-      const q = K.sellQuote(k, n); if(!K.invTake(type, k, n)) return no('Couldn’t complete the sale.');
-      K.noteSale(k, n); const got = K.earn(q.total, 'Sold ' + k); return ok('Sold ' + n + ' for ' + fmt(got) + (got < q.total - 0.004 ? ' (after ' + fmt(K.round2(q.total - got)) + ' tax)' : ''), { total: got, gross: q.total, tax: K.round2(q.total - got) });
+      const want = n; let room = K.payRoom(), q = K.sellQuote(k, n);
+      if(q.total > room){ let lo = 0, hi = n; while(lo < hi){ const mid = Math.ceil((lo + hi) / 2); if(K.sellQuote(k, mid).total <= room) lo = mid; else hi = mid - 1; } n = lo; if(n < 1){ K.limitNote(); return no('Earning limit: the market can only pay you ' + fmt(room) + ' right now, so nothing was sold (your ' + k + ' is untouched).'); } q = K.sellQuote(k, n); }
+      if(!K.invTake(type, k, n)) return no('Couldn’t complete the sale.');
+      K.noteSale(k, n); const got = K.earn(q.total, 'Sold ' + k); return ok((n < want ? 'Earning limit — sold ' + n + ' of ' + want + ' (the rest is kept). ' : '') + 'Sold ' + n + ' for ' + fmt(got) + (got < q.total - 0.004 ? ' (after ' + fmt(K.round2(q.total - got)) + ' tax)' : ''), { total: got, gross: q.total, tax: K.round2(q.total - got) });
     },
     inventory(){ const out = []; ['element', 'compound'].forEach(t => { const b = t === 'element' ? K.S.inv.e : K.S.inv.c; Object.keys(b).forEach(k => out.push(Object.assign(itemRow(t, k), { sell: K.sellPrice(k), value: K.listValue(k) }))); }); return out.sort((a, b) => b.qty * b.value - a.qty * a.value); },
     value: () => K.inventoryValue(), movers: () => World.elementMults(K.now())
@@ -260,7 +262,7 @@
   /* ---------------- leaderboard (its own app; the Bank no longer ranks anyone) ---------------- */
   const LBC = new Map(); K.on('board', () => LBC.clear());                                              // one query per category, cached for 30 s, so opening and flipping tabs costs almost nothing
   async function lbRaw(){                                           // ONE read of every player's record, cached 30 s; every category and the table are ranked from it
-    const hit = LBC.get('raw'); if(hit && Date.now() - hit.at < 10000) return hit.rows;
+    const hit = LBC.get('raw'); if(hit && Date.now() - hit.at < 30000) return hit.rows;
     try{ await K.cloud.publishBoard(true); }catch(e){}
     const rows = await K.cloud.leaderboardRaw(); LBC.set('raw', { at: Date.now(), rows }); return rows;
   }

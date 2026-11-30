@@ -14,7 +14,7 @@ const DAY = 86400000, TODAY = `(now - now % ${DAY})`;
 /* config numbers: eco/cfg overrides the default baked in here (the defaults match os/lib/economy.js DEFAULTS) */
 const cfg = (k, d) => `(root.child('eco/cfg/${k}').exists() ? root.child('eco/cfg/${k}').val() : ${d})`;
 const TAX = cfg('taxBp', 400), DUTY = cfg('dutyBp', 200), SELLBP = cfg('sellBp', 9000), GRACE = `(${cfg('graceHours', 24)} * 3600000)`;
-const START = cfg('startGrant', 10000000), OGX = cfg('ogExtra', 5000000), POOLD = cfg('poolDaily', 500000000), MAXACCT = cfg('maxAcct', 9000000000000000), EPD = cfg('earnPerDay', 10000000), SLACK = cfg('earnSlack', 100000), HDIV = cfg('homelessPoolDiv', 10), MFEE = cfg('marketFeeBp', 500);
+const START = cfg('startGrant', 10000000), OGX = cfg('ogExtra', 5000000), POOLD = cfg('poolDaily', 500000000), MAXACCT = cfg('maxAcct', 9000000000000000), EPD = cfg('earnPerDay', 10000000), SLACK = cfg('earnSlack', 100000), HDIV = cfg('homelessPoolDiv', 10), MFEE = cfg('marketFeeBp', 500), OGI = cfg('ogItems', 30000000);
 const ARC = k => `root.child('arcadeConfig/${k}')`;
 const ARC_STAKE = `(${ARC('betCap')}.exists() ? ${ARC('betCap')}.val() * 100 : 2500000)`;
 const ARC_WIN = `(${ARC('betCap')}.exists() ? ${ARC('betCap')}.val() * 100 * (${ARC('maxMult')}.exists() ? ${ARC('maxMult')}.val() : 100) : 250000000)`;
@@ -56,7 +56,7 @@ const ACCT_CORE = [
   `${n('rev')} === ${o('rev')} + 1`,
   `${n('c0')} === (data.exists() ? ${o('c0')} : now)`,                                  // when the account was created (set once by the server clock)
   // THE BROWSER-EDIT LIMIT: all the money a player has ever drawn from the market pool (−sys.pool) is capped at grant + allowance × days alive
-  `(0 - ${n('sys/pool')}) <= ${START} + ${OGX} + ${SLACK} + ${EPD} * (now - ${n('c0')}) / 86400000`,                                                    // optimistic concurrency: a stale writer is refused, never merged over newer data
+  `(0 - ${n('sys/pool')}) <= ${START} + ${OGX} + ${SLACK} + (root.child('eco/og/' + $uid).exists() ? ${OGI} : 0) + ${EPD} * (now - ${n('c0')}) / 86400000`,                                                    // optimistic concurrency: a stale writer is refused, never merged over newer data
   `${D('sys/gov')} >= 0`,                                                                // players can pay the treasury, never draw from it
   // onboarding grant: once, exact amount (+OG bonus), nothing else moving in the same write
   `(${D('ob')} === 0 || (${D('ob')} === 1 && ${o('ob')} === 0 && ${D('sys/pool')} === 0 - (${START} + (root.child('eco/og/' + $uid).exists() ? ${OGX} : 0)) && ${D('sys/arcade')} === 0 && ${D('sys/bank')} === 0 && ${D('sys/gov')} === 0 && ${D('sys/city')} === 0 && ${D('s')} === 0 && ${D('r')} === 0))`,

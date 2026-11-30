@@ -16,7 +16,7 @@ const OS_CONFIG = {
   // ---- free-tier protection (Firebase Spark: 10 GB/month download, 1 GB stored) ----
   syncDebounceMs: 20000,        // cloud writes are batched: at most one write burst per 20 s, only the fields that changed
   cashSyncMs: 3000,             // anything that touches MONEY or items (cash, inventory, shares, properties, factory, lab) is saved within 3 s, so closing a tab can't lose it
-  leaderboardEveryMs: 2000,     // your leaderboard record (all categories) is rewritten at most every 2 s, only when a number changed (a new record / every save publishes at once)
+  leaderboardEveryMs: 5000,     // your leaderboard record is rewritten at most every 5 s, only when a number changed (a new record publishes at once). A write is ~250 bytes and nobody is listening to it, so it costs next to nothing
   galleryBudgetBytes: 7e9,      // the Photos archive's share of the monthly allowance (enforced in the rules too)
   newsImageCount: 6,            // News only ever loads this many (tiny, cached) thumbnails per session
 

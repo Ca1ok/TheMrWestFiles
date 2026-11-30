@@ -95,7 +95,7 @@
     const n = Math.min(Math.floor(l.stock), F.batch(l.tier, CFG)); if(n < 1 || now < l.sellAt) return null;
     const q = FA.quote(l.id); if(!q) return null;
     if(Math.random() < q.chance){
-      const rev = r2(q.price * n); l.stock -= n; S().sold += n; S().earned = r2(S().earned + rev); K.noteSale(l.f, n); K.earn(rev, 'WestFactory: sold ' + n + ' × ' + l.f); l.sellAt = now + CFG.okLockMs; l.note = 'Sold ' + n + ' for ' + fmt(rev);
+      const rev = r2(q.price * n); if(rev > K.payRoom()){ l.sellAt = now + CFG.okLockMs; l.note = 'Earning limit reached — sale held back, stock kept'; return null; } l.stock -= n; S().sold += n; S().earned = r2(S().earned + rev); K.noteSale(l.f, n); K.earn(rev, 'WestFactory: sold ' + n + ' × ' + l.f); l.sellAt = now + CFG.okLockMs; l.note = 'Sold ' + n + ' for ' + fmt(rev);
       return { ok: true, n, rev, price: q.price };
     }
     l.sellAt = now + CFG.failLockMs; l.note = 'WestShop passed — retry in 1 min'; return { ok: false, n, price: q.price, chance: q.chance };
