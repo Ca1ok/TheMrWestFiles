@@ -1,20 +1,11 @@
-// Minigame: Lucky Assay — Pick a vial
+// Minigame: Lucky Assay — five sealed vials, one is a dud. Pick one: the cork pops and the contents are revealed. Pure luck, no chemistry (unscored, pays a small flat reward).
 Games.register({ id: "luckyAssay", play(content, api){
-  content.innerHTML = `
-    <h3>Lucky Assay</h3>
-    <p class="cc-desc">Pick a vial — most have a small payout, one is empty. Pure luck, not chemistry — that's why it's filed under "Other."</p>
-    <div style="display:flex; gap:0.6rem; justify-content:center;">
-      ${Array.from({ length:5 }).map((_, i) => `<button class="tool-btn assay-vial" data-i="${i}" style="font-size:1.5rem;">🧪</button>`).join('')}
-    </div>
-    <div id="assayResult"></div>`;
-  const emptyIdx = Math.floor(Math.random() * 5);
-  content.querySelectorAll('.assay-vial').forEach(btn => {
-    btn.addEventListener('click', () => {
-      content.querySelectorAll('.assay-vial').forEach(b => b.disabled = true);
-      const resultEl = document.getElementById('assayResult');
-      const i = parseInt(btn.dataset.i, 10);
-      if(i === emptyIdx) api.lose(resultEl, 'That vial was empty!');
-      else api.win('luckyAssay', 1 + Math.random() * 2, resultEl, 'Found something!');
-    });
-  });
+  const COLS = ['#ff6b8a', '#ffb347', '#6bd6a0', '#6bb6ff', '#b58cff'], empty = Math.floor(Math.random() * 5), prize = 1 + Math.random() * 2;
+  content.innerHTML = '<style>.la-r{display:flex;gap:12px;justify-content:center;align-items:flex-end;padding:14px 0 6px}.la-v{width:56px;height:150px;border:0;background:none;padding:0;cursor:pointer;position:relative;transition:transform .2s cubic-bezier(.3,1.5,.5,1)}.la-v:hover:not(:disabled){transform:translateY(-8px) rotate(-3deg)}.la-v:disabled{cursor:default}.la-cork{position:absolute;left:14px;top:0;width:28px;height:16px;border-radius:5px 5px 2px 2px;background:linear-gradient(#c8955b,#8b5e34);transition:transform .35s cubic-bezier(.3,1.6,.5,1),opacity .4s;z-index:2}.la-gl{position:absolute;left:8px;right:8px;top:14px;bottom:0;border-radius:6px 6px 26px 26px;background:rgba(190,225,255,.14);box-shadow:inset 0 0 0 2.5px rgba(200,230,255,.55);overflow:hidden}.la-liq{position:absolute;left:0;right:0;bottom:0;height:62%;background:var(--c);opacity:.9;transition:height .5s,opacity .5s}.la-liq:after{content:"";position:absolute;left:0;right:0;top:-3px;height:6px;background:rgba(255,255,255,.35);border-radius:50%}.la-v.open .la-cork{transform:translateY(-34px) rotate(25deg);opacity:0}.la-v.dud .la-liq{height:6%;opacity:.35;filter:grayscale(1)}.la-v.win{animation:law .6s}.la-v.win .la-gl{box-shadow:inset 0 0 0 2.5px #ffe08a,0 0 22px #ffe08a}.la-v.dim{opacity:.55}.la-lab{position:absolute;left:0;right:0;bottom:-24px;text-align:center;font:700 13px system-ui;color:var(--label2)}.la-b{position:absolute;left:50%;bottom:10px;width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.55);animation:lab 2.2s infinite}@keyframes lab{0%{transform:translateY(0);opacity:0}30%{opacity:.8}100%{transform:translateY(-70px);opacity:0}}@keyframes law{40%{transform:translateY(-16px) scale(1.08)}}</style><h3>Lucky Assay</h3><p class="gx-hint">Five sealed vials — four hold a little something, one is a dud. Pick a vial. Pure luck, not chemistry.</p><div class="la-r" id="laR"></div><div style="height:22px"></div><div id="laRes"></div>';
+  const row = content.querySelector('#laR'), res = content.querySelector('#laRes'); let done = false;
+  const vials = COLS.map((c, i) => { const b = document.createElement('button'); b.className = 'la-v'; b.style.setProperty('--c', c); b.setAttribute('aria-label', 'Vial ' + (i + 1)); b.innerHTML = '<div class="la-cork"></div><div class="la-gl"><div class="la-liq"></div><div class="la-b" style="left:' + (10 + i * 5) + 'px;animation-delay:' + (i * .4) + 's"></div></div><div class="la-lab"></div>'; row.appendChild(b); b.addEventListener('click', () => pick(i)); return b; });
+  function pick(i){ if(done) return; done = true; vials.forEach((v, k) => { v.disabled = true; if(k !== i) v.classList.add('dim'); });
+    const v = vials[i]; v.classList.add('open'); v.classList.remove('dim');
+    setTimeout(() => { if(!content.isConnected) return; vials.forEach((x, k) => { if(k === empty){ x.classList.add('open', 'dud'); x.querySelector('.la-lab').textContent = 'Dud'; } });
+      if(i === empty){ api.lose(res, 'That vial was empty!'); } else { v.classList.add('win'); v.querySelector('.la-lab').textContent = 'Found it!'; api.win('luckyAssay', prize, res, 'Found something!'); } }, 650); }
 } });

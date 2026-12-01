@@ -33,6 +33,24 @@ async function playThrough(pg, name){ await pg.waitForSelector('#onb .card', { t
     const f0 = await pg.evaluate(() => OS.work.finish('job', 5)); assert.ok(!f0.ok, 'finish without start'); log('✓ finish without start refused');
     await pg.evaluate(() => OS.work.start('job')); await pg.waitForTimeout(6300); const f = await pg.evaluate(() => OS.work.finish('job', 5)); assert.ok(f.ok && f.amount > 0, 'shift ' + JSON.stringify(f)); log('✓ odd job paid', f.amount);
     const d = await pg.evaluate(() => OS.work.start('dole')); log(s0.dole ? '✓' : '✓ (not in need)', 'dole start:', JSON.stringify(d));
+
+    // every shift kind pays once through the one wallet, and the Work app UI can play each of them
+    const kinds = await pg.evaluate(() => OS.work.kinds()); assert.ok(kinds.length >= 7 && kinds.includes('courier') && kinds.includes('stock'), 'kinds ' + kinds);
+    const st1 = await pg.evaluate(() => OS.work.status()); assert.ok(st1.shifts.length >= 6 && st1.shifts.every(x => x.left > 0 && x.pay > 0), 'shifts listed ' + JSON.stringify(st1.shifts));
+    for(const k of kinds.filter(x => x !== 'job' && x !== 'dole')){
+      await pg.evaluate(kk => OS.work.start(kk), k); await pg.waitForTimeout(7200); const r = await pg.evaluate(kk => OS.work.finish(kk, 4), k); assert.ok(r.ok && r.amount > 0, k + ' shift ' + JSON.stringify(r)); log('✓', k, 'shift paid', r.amount);
+    }
+    assert.ok(!(await pg.evaluate(() => OS.work.start('nonsense'))).ok, 'unknown kind refused'); log('✓ unknown shift refused');
+    await pg.evaluate(() => { const f = document.createElement('iframe'); f.id = 'wk'; f.style.cssText = 'position:fixed;left:0;top:0;width:480px;height:760px;z-index:99999'; f.src = 'apps/Work.html'; document.body.appendChild(f); });
+    const fr = await (await pg.waitForSelector('#wk')).contentFrame(); await fr.waitForSelector('.sec', { timeout: 15000 });
+    const rowsTxt = await fr.evaluate(() => document.body.innerText); for(const n of ['Cashier', 'Parcel sorting', 'Data entry', 'Stock the shelves', 'Courier run']) assert.ok(rowsTxt.includes(n), 'UI lists ' + n); log('✓ Work UI lists all shift types');
+    audit();
+    for(const [label, sel] of [['Cashier', 'input'], ['Parcel sorting', '.opt'], ['Data entry', 'input'], ['Stock the shelves', '.opt'], ['Courier run', '.opt'], ['Odd job', 'input']]){
+      await pg.evaluate(() => { const o = document.getElementById('wk'); if(o) o.remove(); const f = document.createElement('iframe'); f.id = 'wk'; f.style.cssText = 'position:fixed;left:0;top:0;width:480px;height:760px;z-index:99999'; f.src = 'apps/Work.html'; document.body.appendChild(f); });
+      const f2 = await (await pg.waitForSelector('#wk')).contentFrame(); await f2.waitForSelector('.sec', { timeout: 15000 });
+      await f2.evaluate(l => { const el = Array.from(document.querySelectorAll('*')).filter(e => e.children.length < 4 && e.textContent.includes(l + ' —')).pop(); el.click(); }, label);
+      await f2.waitForSelector(sel, { timeout: 8000 }); const qt = await f2.evaluate(() => document.querySelector('.q').innerText); assert.ok(qt.length > 3, label + ' shows a question'); log('✓ UI plays', label, '→', qt.replace(/\n/g, ' ').slice(0, 55));
+    }
     await pg.waitForTimeout(2500); audit(); log('failures:', failures.slice(0, 5));
   } finally { await browser.close(); srv.close(); }
 })().catch(e => { console.error('FAILED', e.message); process.exit(1); });

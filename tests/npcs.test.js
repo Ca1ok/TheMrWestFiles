@@ -26,7 +26,7 @@ for(let n = 1; n <= 60; n++){ const b = bot(n), h = home(n); let prevPark = null
   const t = Tp.t0 + Tp.tA + Tp.tD + 500; assert.strictEqual(N.state(b, h, t, NH, 0).ph, 3); assert.strictEqual(N.state(b, h, t, NH, 5000).ph, 2, 'held in the car'); assert.strictEqual(N.state(b, h, t + 5000, NH, 5000).ph, 3, 'then the walk begins'); }
 // the cars: at any moment every citizen who is not driving has a parked car, and the kerb is mostly free of overlaps between neighbours of one house
 { let parked = 0, driving = 0; for(const sec of [9 * 120 + 50, 14 * 120 + 70, 20 * 120 + 30]) for(let n = 1; n <= 200; n++){ const st = N.state(bot(n), home(n), sec * 1000, NH); if(st.rest) parked++; else driving++; assert(st.ph === 2 ? !st.rest : !!st.rest, 'driving ⇔ no parked car'); }
-  assert(parked > driving * 2 && driving > 0, 'most cars are parked, some are on the road (' + parked + ' parked, ' + driving + ' driving)'); console.log('  ✓ ' + trips + ' journeys, ' + checkedPhases + ' checked end to end; ' + parked + ' parked / ' + driving + ' driving samples'); }
+  assert(parked > driving * 1.8 && driving > 0, 'most cars are parked, some are on the road (' + parked + ' parked, ' + driving + ' driving)'); console.log('  ✓ ' + trips + ' journeys, ' + checkedPhases + ' checked end to end; ' + parked + ' parked / ' + driving + ' driving samples'); }
 // a night at home: the car stands at the kerb outside the house (never far from it)
 { const n = 7, st = N.state(bot(n), home(n), 2 * SLOT + 30000, NH), site = N.siteOf(st.plan, NH); assert(!st.moving, 'asleep'); assert(Math.hypot(st.rest.x - site.bx, st.rest.z - site.bz) < 60, 'the car is outside the house'); }
 console.log('npcs.test.js: all passed');

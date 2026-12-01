@@ -38,18 +38,49 @@
     }
 
     /* ---------------- geometry of a kerb ---------------- */
+    /* PARKING: a parked car's centre is KERB_IN m inside the kerb line, so its outer wheels are up on the pavement and it leaves both driving lanes (lane centre 1.3–1.55 m, car up to 1 m half-width) free even on the 8 m streets. */
+    const KERB_IN = 0.4, PARK_REACH = 13;      // …and it parks at most PARK_REACH m from the street point (further, the straight-line extrapolation drifts off the curving road)
     const laneOff = n => { const T = RW.Traffic; if(T && T.laneOffOf) return T.laneOffOf(n); return 1.6; };
     const hwOf = street => { try{ return L.hwOf(street.k); }catch(e){ return 4; } };
     const slideOf = (n, label) => (G.h32(n, G.hash(label || '') % 100003 + 17) % SLOTS - (SLOTS >> 1)) * STEP;     // 13 places along the kerb, a car length and a bit apart
     function streetXZ(st){ const u = st.kind === 'h' ? st.t : L.lineU(st.k), v = st.kind === 'h' ? L.lineV(st.k) : st.t, w = L.warp(u, v); return w; }
     function streetDir(st){ const u = st.kind === 'h' ? st.t : L.lineU(st.k), v = st.kind === 'h' ? L.lineV(st.k) : st.t, a = L.warp(u, v), b = st.kind === 'h' ? L.warp(u + 3, v) : L.warp(u, v + 3), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; }
+    /* a parked car (half length hl) must not stand in a junction or across the mouth of a side street: its nose, middle and tail all stay clear of every CROSS road (road half-width + 1.6 m). Pure, so every client agrees. */
+    function junctionClear(x, z, yaw, hl){
+      try{
+        const f = [Math.sin(yaw), -Math.cos(yaw)], a = L.unwarp(x - f[0] * hl, z - f[1] * hl), b = L.unwarp(x + f[0] * hl, z + f[1] * hl), alongU = Math.abs(b[0] - a[0]) > Math.abs(b[1] - a[1]);
+        for(const q of [a, b, L.unwarp(x, z)]){
+          if(alongU){ const k = Math.round(q[0] / L.SU + 0.5); if(Math.abs(q[0] - L.lineU(k)) < L.hwOf(k) + 1.6) return false; }
+          else { const k = Math.round(q[1] / L.SV + 0.5); if(Math.abs(q[1] - L.lineV(k)) < L.hwOf(k) + 1.6) return false; }
+        }
+      }catch(e){}
+      return true;
+    }
+    /* the TRUE centre line of `street` at the station nearest (x, z), heading matched to d (null for the plaza / a street not running along d). The straight-line extrapolation of a route's last stretch drifts
+       off the curving (warped) road by ~1 m per 13 m, which is what used to put parked cars into the lane: every parking pose is snapped back onto the real road instead. */
+    function roadAt(street, x, z, d){
+      try{
+        if(!street || (street.kind !== 'h' && street.kind !== 'v')) return null;
+        const [u, v] = L.unwarp(x, z), h = street.kind === 'h', k = street.k, cu = h ? u : L.lineU(k), cv = h ? L.lineV(k) : v, c = L.warp(cu, cv), c2 = h ? L.warp(cu + 3, cv) : L.warp(cu, cv + 3), l = Math.hypot(c2[0] - c[0], c2[1] - c[1]) || 1;
+        let ax = [(c2[0] - c[0]) / l, (c2[1] - c[1]) / l]; const dot = ax[0] * d[0] + ax[1] * d[1]; if(Math.abs(dot) < 0.7) return null; if(dot < 0) ax = [-ax[0], -ax[1]];
+        return { x: c[0], z: c[1], h: ax };
+      }catch(e){ return null; }
+    }
+    /* a car parked on the kerb on the RIGHT of heading h, `slide` m along it from the street point c, `lat` m from the true centre line; backs off towards c until it is clear of junctions (never below `lo`) */
+    function kerbPark(street, c, h, lat, slide, lo){
+      const st = sx => { const px = c[0] + h[0] * sx, pz = c[1] + h[1] * sx; return roadAt(street, px, pz, h) || { x: px, z: pz, h }; };
+      const pt = (sx, lt) => { const r = st(sx); return [r.x + (-r.h[1]) * lt, r.z + r.h[0] * lt]; };
+      const pose = sx => { const r = st(sx); return { x: r.x + (-r.h[1]) * lat, z: r.z + r.h[0] * lat, yaw: Math.atan2(r.h[0], -r.h[1]) }; };
+      let sl = slide; for(const k of [1, 0.75, 0.5, 0.25, 0, -6, -12, -18, -24]){ const cd = k === 1 ? slide : (Math.abs(k) <= 1 ? slide * k : k); if(cd < lo) continue; const pp = pose(cd); if(junctionClear(pp.x, pp.z, pp.yaw, 2.8)){ sl = cd; break; } }
+      return { park: pose(sl), slide: sl, pt };
+    }
     /* a pose parked at kerb distance `lat` to the RIGHT of heading h, `slide` m further along it, at the street-centre point c */
     const parkPose = (c, h, lat, slide) => ({ x: c[0] + (-h[1]) * lat + h[0] * slide, z: c[1] + h[0] * lat + h[1] * slide, yaw: Math.atan2(h[0], -h[1]) });
     /* the car of citizen n when it has never been seen to park: at the kerb in front of the building, the building on the car's right (it stands against the pavement of its own side of the street) */
     function canonical(site, n, label){
       const c = streetXZ(site.street), ax = streetDir(site.street), hw = hwOf(site.street); let sg = 1;
       if(site.bx !== undefined){ const nx = site.bx - c[0], nz = site.bz - c[1]; sg = (nx * -ax[1] + nz * ax[0]) >= 0 ? 1 : -1; }
-      return parkPose(c, [ax[0] * sg, ax[1] * sg], hw - 1.5, slideOf(n, label));
+      const hh = [ax[0] * sg, ax[1] * sg]; return kerbPark(site.street, c, hh, hw - KERB_IN, clamp(slideOf(n, label), -PARK_REACH, PARK_REACH), -PARK_REACH).park;
     }
 
     /* ---------------- trips ---------------- */
@@ -66,19 +97,19 @@
         let dx = pts[m - 1][0] - pts[k][0], dz = pts[m - 1][1] - pts[k][1]; const dl0 = Math.hypot(dx, dz) || 1; dx /= dl0; dz /= dl0;
         let q = m - 1; while(q > 0 && Math.abs((pts[q][0] - pts[q - 1][0]) * dz - (pts[q][1] - pts[q - 1][1]) * dx) < 0.5) q--; const tailLen = Math.hypot(pts[m - 1][0] - pts[q][0], pts[m - 1][1] - pts[q][1]);
         // ARRIVAL: the car parks at the kerb of the street it arrives on, on its right, facing the way it came, in its own slot along the kerb
-        const lat = hwOf(sB.street) - 1.5, slide = clamp(slideOf(b.n, to.label), -Math.max(0, tailLen - 16), 39), b0 = pts[m - 1], d = [dx, dz], rt = [-dz, dx], dl = Math.max(0, lat - laneOff(b.n)), at = x => [b0[0] + dx * x, b0[1] + dz * x];
-        T.park = parkPose(b0, d, lat, slide); T.arr = { d, slide, dl, rt, at, lat };
+        const lat = hwOf(sB.street) - KERB_IN, slide = clamp(slideOf(b.n, to.label), -Math.min(PARK_REACH, Math.max(0, tailLen - 16)), PARK_REACH), b0 = pts[m - 1], d = [dx, dz], rt = [-dz, dx], dl = Math.max(0, lat - laneOff(b.n)), at = x => [b0[0] + dx * x, b0[1] + dz * x];
+        const kp = kerbPark(sB.street, b0, d, lat, slide, -Math.min(PARK_REACH, Math.max(0, tailLen - 16)));      // snapped onto the real road, clear of junctions
+        T.park = kp.park; T.arr = { d, slide: kp.slide, dl, rt, at, lat, pt: kp.pt };
       }
       if(TC.size > 6000) TC.clear(); TC.set(key, T); return T;
     }
     /* the rest of a trip: the drive polyline (from the kerb the car stands at to the kerb it parks at, the last stretch swinging in to the pavement), the two walks and the timings */
     function finish(b, home, T, nh){
       if(T.done || !T.go) return T; T.done = true;
-      const rest0 = carAt(b, home, T.s - 1, nh, T.from), A = T.arr, pts = T.R.pts, dxy = A.d, e0 = A.at(A.slide - 0.5 - SWING), E1 = A.at(A.slide - 0.5), E2 = A.at(A.slide + HL + 0.6);
-      E1[0] += A.rt[0] * A.dl; E1[1] += A.rt[1] * A.dl; E2[0] += A.rt[0] * A.dl; E2[1] += A.rt[1] * A.dl;
+      const rest0 = carAt(b, home, T.s - 1, nh, T.from), A = T.arr, pts = T.R.pts, dxy = A.d, e0 = A.pt(A.slide - 0.5 - SWING, 0), E1 = A.pt(A.slide - 0.5, A.dl), E2 = A.pt(A.slide + HL + 0.6, A.dl);
       const keep = []; for(const p of pts){ if((p[0] - e0[0]) * dxy[0] + (p[1] - e0[1]) * dxy[1] < -1) keep.push(p); } keep.push(e0, E1, E2);
       // START: the street-centre point abeam of the parked car
-      const lA = hwOf(T.siteA.street) - 1.5, c0 = [rest0.x - Math.cos(rest0.yaw) * lA, rest0.z - Math.sin(rest0.yaw) * lA];
+      const lA = hwOf(T.siteA.street) - KERB_IN, c0 = [rest0.x - Math.cos(rest0.yaw) * lA, rest0.z - Math.sin(rest0.yaw) * lA];
       const f0 = [keep[1][0] - keep[0][0], keep[1][1] - keep[0][1]], fl = Math.hypot(f0[0], f0[1]) || 1; let first = 0; while(first < keep.length - 2 && ((keep[first][0] - c0[0]) * f0[0] + (keep[first][1] - c0[1]) * f0[1]) / fl < 0.5) first++;
       const dp = [c0].concat(keep.slice(first)), cum = [0]; for(let i = 1; i < dp.length; i++) cum.push(cum[i - 1] + Math.hypot(dp[i][0] - dp[i - 1][0], dp[i][1] - dp[i - 1][1]));
       // the walks: front door ↔ the car, stopping at its body on the pavement side, at a real walking pace

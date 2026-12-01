@@ -61,7 +61,7 @@
   /* ---------------------------------------------------------------- drivers ---------------------------------------------------------------- */
   /* create(route, seed, model): `route` = [[x, z], …] (the street centre line). Everything personal comes from the seed, so a given townsperson always drives the same way. */
   function create(route, seed, model){
-    const R = rng(seed * 7919 + 13), D = model.drive, skill = 0.55 + 0.45 * R(), L = lane(route, 1.45 + 0.3 * R());
+    const R = rng(seed * 7919 + 13), D = model.drive, skill = 0.55 + 0.45 * R(), L = lane(route, 1.3 + 0.25 * R());
     return { route, L, D, seed, skill, hl: D.len / 2, hw: D.wid / 2,
       vc: Math.min(8.5 + 6 * R(), D.top * 0.7),                                // cruise speed, 31 – 52 km/h
       a: Math.min(1.5 + 1.2 * R(), D.accel * 0.7),                              // comfortable acceleration
@@ -84,7 +84,7 @@
 
   /* the lane a driver with this seed uses (the SAME lane create() gives it: same two random draws) — so a far-away car that is only drawn (no physics yet) already rides on the lane, with the lane's rounded
    * corners, and the physical car that takes over when you get near starts exactly where the drawn one was (no sideways pop, no sudden turn). */
-  const laneOffOf = seed => { const R = rng(seed * 7919 + 13); R(); return 1.45 + 0.3 * R(); };                  // how far right of the centre line this driver keeps (m)
+  const laneOffOf = seed => { const R = rng(seed * 7919 + 13); R(); return 1.3 + 0.25 * R(); };                  // how far right of the centre line this driver keeps (m)
   function laneFor(route, seed){ return lane(route, laneOffOf(seed)); }
   /* where (and which way) a car with this seed is at fraction f (0 … 1) of its route, on its own lane → { x, z, yaw } */
   function pose(route, seed, f, out){ const L = laneFor(route, seed), p = at(L, clamp(f, 0, 1) * L.len, out || {}); p.yaw = Math.atan2(p.tx, -p.tz); return p; }

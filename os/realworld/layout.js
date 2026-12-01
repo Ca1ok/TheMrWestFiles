@@ -154,8 +154,8 @@
   /* world point of a site's (fwd, lat), measured in the block's own lattice so the warp bends it with the street; f = the unit vector out of the front door there */
   function bayPt(bay, fwd, lat){ const u = bay.cu + bay.du * fwd - bay.dv * lat, v = bay.cv + bay.dv * fwd + bay.du * lat, p = warp(u, v), fr = frame(u, v), f = dirOf(fr, bay.du, bay.dv); return { x: p[0], z: p[1], f }; }
   const bayPoint = (id, fwd, lat) => { const bl = POI_BLOCK[id], c = bl && content(bl[0], bl[1]); return c && c.bay ? bayPt(c.bay, fwd, lat) : null; };
-  /* a car parked at the kerb in front of a house (house record g from house(i).g): k = 0 | 1, alongside the street, a car's width into the road */
-  function kerbSpot(g, k){ const sd = g.side > 0 ? 1 : -1, fx = -sd * Math.sin(g.ang), fz = sd * Math.cos(g.ang), ux = Math.cos(g.ang), uz = Math.sin(g.ang), out = g.dp / 2 + SET + SIDE + 1.5, off = k ? 5.5 : -5.5;
+  /* a car parked at the kerb in front of a house (house record g from house(i).g): k = 0 | 1, alongside the street, 0.4 m into the road (outer wheels on the pavement, the lanes stay free) */
+  function kerbSpot(g, k){ const sd = g.side > 0 ? 1 : -1, fx = -sd * Math.sin(g.ang), fz = sd * Math.cos(g.ang), ux = Math.cos(g.ang), uz = Math.sin(g.ang), out = g.dp / 2 + SET + SIDE + 0.4, off = k ? 5.5 : -5.5;
     return { x: g.x + fx * out + ux * off, z: g.y + fz * out + uz * off, yaw: Math.atan2(ux, -uz) }; }
   /* ---- queries ---- */
   const house = idx => { if(!(idx >= 0) || !ORDER.length || idx >= CUM[CUM.length - 1]) return null; let lo = 0, hi = CUM.length - 1; while(lo < hi){ const m = (lo + hi) >> 1; if(CUM[m] > idx) hi = m; else lo = m + 1; }
