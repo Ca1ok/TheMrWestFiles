@@ -33,9 +33,12 @@
    * The database rules enforce both; clamping here means a legitimate save is never refused. */
   L.poolRoom = function(){
     if(L.guest) return Infinity; const a = L.acct, b = L.base || a, t = K.now(), today = t - t % DAY, same = b.dp === today, c = L.cfg;
-    const life = E.allowance(c, a.c0 || b.c0 || t, t) - (-a.sys.pool), pin = Math.max(0, (same ? b.pin : 0) - (a.sys.pool - b.sys.pool)), day = (L.home ? c.poolDaily : Math.floor(c.poolDaily / c.homelessPoolDiv)) - pin;
+    const life = E.allowance(c, a.c0 || b.c0 || t, t, !!L.og) - (-a.sys.pool), pin = Math.max(0, (same ? b.pin : 0) - (a.sys.pool - b.sys.pool)), day = (L.home ? c.poolDaily : Math.floor(c.poolDaily / c.homelessPoolDiv)) - pin;
     return Math.max(0, Math.min(life, day));
   };
+  /* the most (gross, dollars) the pool can pay this account right now — sellers check this BEFORE they take anything, so a sale never destroys goods it cannot pay for */
+  K.payRoom = function(){ if(L.guest) return Infinity; const maxIn = Math.floor(L.cfg.maxAcct) - L.acct.b; return Math.max(0, Math.floor(Math.min(L.poolRoom(), maxIn)) - 1) / 100; };
+  K.limitNote = () => { limitMsg('Earning limit reached', 'The pool can only pay you $' + K.payRoom().toLocaleString() + ' more right now (grant + daily allowance). Nothing was taken — sell less, or come back as the allowance refills.'); };
   let lastLimitMsg = 0; const limitMsg = (title, body) => { if(Date.now() - lastLimitMsg > 300000){ lastLimitMsg = Date.now(); K.emit('notify', { app: 'Bank', title, body }); } };
   K.earnFrom = function(sys, amt, why){
     let g = cents(amt); if(!(g > 0) || !isFinite(g)) return 0;
@@ -84,8 +87,8 @@
    * (they could resurrect old progress), no 'homeless' dialog built from the old account — then reload so the player gets the full onboarding from step 1. */
   L.wasReset = function(){
     if(L.resetting) return; L.resetting = true; K.sessionLost = true; try{ K.emit('session', 'reset'); }catch(e){}
-    K.emit('notify', { app: 'Settings', title: 'New economy', body: 'The WestEconomy was reset — reloading…' });
-    setTimeout(() => location.reload(), 800); setTimeout(() => location.reload(), 5000);
+    K.emit('notify', { app: 'Settings', title: 'New economy', body: 'The WestEconomy was reset — signing you out so you can start fresh…' });
+    setTimeout(() => C.forceResign('The WestEconomy was reset — please sign in again to start fresh.'), 600); setTimeout(() => location.reload(), 6000);
   };
 
   /* ---------- start / stop (called by cloud.js) ---------- */

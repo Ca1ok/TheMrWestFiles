@@ -16,14 +16,14 @@ const OS_CONFIG = {
   // ---- free-tier protection (Firebase Spark: 10 GB/month download, 1 GB stored) ----
   syncDebounceMs: 20000,        // cloud writes are batched: at most one write burst per 20 s, only the fields that changed
   cashSyncMs: 3000,             // anything that touches MONEY or items (cash, inventory, shares, properties, factory, lab) is saved within 3 s, so closing a tab can't lose it
-  leaderboardEveryMs: 15000,    // your leaderboard record (all categories) is rewritten at most every 15 s, only when a number changed
+  leaderboardEveryMs: 5000,     // your leaderboard record is rewritten at most every 5 s, only when a number changed (a new record publishes at once). A write is ~250 bytes and nobody is listening to it, so it costs next to nothing
   galleryBudgetBytes: 7e9,      // the Photos archive's share of the monthly allowance (enforced in the rules too)
   newsImageCount: 6,            // News only ever loads this many (tiny, cached) thumbnails per session
 
   // ---- economy ----
   startCash: 0,                 // visitors (signed out) have NO wallet: in the closed ledger money only enters through the onboarding grant from the pool (cfg.startGrant)
   tax: { threshold: 100000, base: 0.01, growth: 0.35, maxRate: 0.50, dueHours: 48, remindHours: 12, seizeMultiple: 2, catchupDays: 7 },
-  game: { dailySoftcap: 400, dropChance: 0.18, maxBase: 120 },   // dailySoftcap: earnings (× economy index) after which wins pay a quarter · maxBase: ceiling on ONE play's payout base (see os/lib/game-scoring.js; was 75 before points scaling)
+  game: { dailySoftcap: 1200, dropChance: 0.18, maxBase: 360 },   // dailySoftcap: earnings (× economy index) after which wins pay a quarter · maxBase: ceiling on ONE play's payout base (see os/lib/game-scoring.js; was 75 before points scaling)
   factory: {},   // WestFactory tunables (see os/lib/factory-sim.js DEFAULTS): e.g. { marketFee: 0.05, shopHi: 1.5, offlineMaxMin: 480 }
   // Arcade limits are NOT set here: the admin edits them live (Settings → Admin tools → Arcade) and they are stored in arcadeConfig, enforced by database.rules.json.
 

@@ -66,7 +66,7 @@ const Phys = (function(){
   const pick = (d, sp) => { let v = d[sp.f]; if(v === undefined && sp.kind === 'element') v = d[sp.el]; return v === undefined ? null : v + 273.15; };
   function props(sp){
     init(); const key = ck(sp.comp); if(key in memo) return memo[key];
-    const t = DB[key]; let o = t ? { ph: t[0], H: t[1], S: t[2], Cp: t[3], est: false, err: 0 } : estimate(sp.comp);
+    const t = DB[key]; let o = t ? { ph: t[0], H: t[1], S: t[2], Cp: t[3], est: !!t[4], err: t[4] || 0 } : estimate(sp.comp);   // a 5th number = this entry is a hand-made ESTIMATE with that ± kJ/mol error (labelled "estimated" in the lab, never passed off as tabulated)
     if(!o){ memo[key] = null; return null; }
     const n = nAt(sp.comp); let Tm = o.Tm || pick(MP, sp) || (CMP[sp.f] || null), Tb = o.Tb || pick(BP, sp);
     if(sp.f === 'CO2'){ Tm = Tb = 194.7; }                                                    // sublimes at 1 atm

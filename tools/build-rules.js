@@ -14,7 +14,7 @@ const DAY = 86400000, TODAY = `(now - now % ${DAY})`;
 /* config numbers: eco/cfg overrides the default baked in here (the defaults match os/lib/economy.js DEFAULTS) */
 const cfg = (k, d) => `(root.child('eco/cfg/${k}').exists() ? root.child('eco/cfg/${k}').val() : ${d})`;
 const TAX = cfg('taxBp', 400), DUTY = cfg('dutyBp', 200), SELLBP = cfg('sellBp', 9000), GRACE = `(${cfg('graceHours', 24)} * 3600000)`;
-const START = cfg('startGrant', 10000000), OGX = cfg('ogExtra', 5000000), POOLD = cfg('poolDaily', 500000000), MAXACCT = cfg('maxAcct', 5000000000000000), EPD = cfg('earnPerDay', 10000000), SLACK = cfg('earnSlack', 100000), HDIV = cfg('homelessPoolDiv', 10), MFEE = cfg('marketFeeBp', 500);
+const START = cfg('startGrant', 10000000), OGX = cfg('ogExtra', 5000000), POOLD = cfg('poolDaily', 500000000), MAXACCT = cfg('maxAcct', 9000000000000000), EPD = cfg('earnPerDay', 10000000), SLACK = cfg('earnSlack', 100000), HDIV = cfg('homelessPoolDiv', 10), MFEE = cfg('marketFeeBp', 500), OGI = cfg('ogItems', 30000000);
 const ARC = k => `root.child('arcadeConfig/${k}')`;
 const ARC_STAKE = `(${ARC('betCap')}.exists() ? ${ARC('betCap')}.val() * 100 : 2500000)`;
 const ARC_WIN = `(${ARC('betCap')}.exists() ? ${ARC('betCap')}.val() * 100 * (${ARC('maxMult')}.exists() ? ${ARC('maxMult')}.val() : 100) : 250000000)`;
@@ -22,7 +22,7 @@ const ARC_DAILY = `(${ARC('dailyCap')}.exists() ? ${ARC('dailyCap')}.val() * 100
 const ARC_ON = `(${ARC('enabled')}.exists() ? ${ARC('enabled')}.val() === true : true)`;
 
 /* ---------- eco/acct/$uid : the ledger account ---------- */
-const n = f => `newData.child('${f}').val()`, o = f => `(data.exists() ? data.child('${f}').val() : 0)`, D = f => `(${n(f)} - ${o(f)})`;
+const n = f => `newData.child('${f}').val()`, o = f => `(data.exists() ? data.child('${f}').val() : 0)`, os = f => `(data.exists() ? data.child('${f}').val() : '')`, D = f => `(${n(f)} - ${o(f)})`;
 const INTS = ['b', 's', 'r', 'rev', 'c0', 'dp', 'pin', 'an', 'ob', 'sys/pool', 'sys/arcade', 'sys/bank', 'sys/gov', 'sys/city'];
 const isInt = f => `(newData.child('${f}').isNumber() && ${n(f)} % 1 === 0)`;
 const R3 = `newData.parent().parent().parent()`;                                // eco/acct/$uid → the (new) root
@@ -56,7 +56,7 @@ const ACCT_CORE = [
   `${n('rev')} === ${o('rev')} + 1`,
   `${n('c0')} === (data.exists() ? ${o('c0')} : now)`,                                  // when the account was created (set once by the server clock)
   // THE BROWSER-EDIT LIMIT: all the money a player has ever drawn from the market pool (−sys.pool) is capped at grant + allowance × days alive
-  `(0 - ${n('sys/pool')}) <= ${START} + ${OGX} + ${SLACK} + ${EPD} * (now - ${n('c0')}) / 86400000`,                                                    // optimistic concurrency: a stale writer is refused, never merged over newer data
+  `(0 - ${n('sys/pool')}) <= ${START} + ${OGX} + ${SLACK} + (root.child('eco/og/' + $uid).exists() ? ${OGI} : 0) + ${EPD} * (now - ${n('c0')}) / 86400000`,                                                    // optimistic concurrency: a stale writer is refused, never merged over newer data
   `${D('sys/gov')} >= 0`,                                                                // players can pay the treasury, never draw from it
   // onboarding grant: once, exact amount (+OG bonus), nothing else moving in the same write
   `(${D('ob')} === 0 || (${D('ob')} === 1 && ${o('ob')} === 0 && ${D('sys/pool')} === 0 - (${START} + (root.child('eco/og/' + $uid).exists() ? ${OGX} : 0)) && ${D('sys/arcade')} === 0 && ${D('sys/bank')} === 0 && ${D('sys/gov')} === 0 && ${D('sys/city')} === 0 && ${D('s')} === 0 && ${D('r')} === 0))`,
@@ -74,7 +74,7 @@ const ACCT_CORE = [
   `(${D('s')} === 0 || (${D('s')} > 0 && ${inbox(n('si') + ' + \'/a\'')}.val() === ${D('s')} && !root.child('eco/inbox/' + ${n('si')}).exists()))`,
   `(${D('r')} === 0 || (${D('r')} > 0 && root.child('eco/inbox/' + $uid + '/' + ${n('cl')} + '/a').val() === ${D('r')} && !${inbox('$uid + \'/\' + ' + n('cl'))}.exists()))`,
   // bills: paying one must delete it and pay at least its amount to the treasury
-  `(${n('bp')} === ${o('bp')} || (root.child('eco/bill/' + $uid + '/' + ${n('bp')} + '/a').val() <= ${D('sys/gov')} && !${R3}.child('eco/bill/' + $uid + '/' + ${n('bp')}).exists()))`,
+  `(${n('bp')} === ${os('bp')} || (root.child('eco/bill/' + $uid + '/' + ${n('bp')} + '/a').val() <= ${D('sys/gov')} && !${R3}.child('eco/bill/' + $uid + '/' + ${n('bp')}).exists()))`,
   // loans: money may only move to/from the bank together with a loan record changing by exactly that amount
   `(${D('sys/bank')} === 0 || ((!${L0}.exists() && ${L}.exists() && ${n('ob')} === 1 && ${D('sys/bank')} === 0 - ${L}.child('p').val()) || (${L0}.exists() && ${D('sys/bank')} > 0 && ${D('sys/bank')} === ${L0}.child('o').val() - (${L}.exists() ? ${L}.child('o').val() : 0) && (!${L}.exists() || ${L}.child('p').val() === ${L0}.child('p').val()))))`,
   // city: money may only move to/from the city when a house changes hands with it, at exactly the house's value (or rent for a bank-owned house)
@@ -95,6 +95,8 @@ const acctWrite = `${ADMIN} || (${OWNER('$uid')} && ${ACCT_CORE.map(x => '(' + x
 const acctRules = {
   '.read': OWNER_OR_ADMIN('$uid'),
   '.write': acctWrite,
+  // the ledger law holds for EVERY write to an account — admin's included: no tool, console-style edit or bug in an admin screen can ever add or remove money, only move it between accounts and the system pools
+  '.validate': `!newData.exists() || (${n('b')} + ${n('sys/pool')} + ${n('sys/arcade')} + ${n('sys/bank')} + ${n('sys/gov')} + ${n('sys/city')} + ${n('s')} - ${n('r')} === 0)`,
   b: {}, s: {}, r: {}, rev: {}, c0: {}, dp: {}, pin: {}, an: {}, ob: {},
   sys: { pool: {}, arcade: {}, bank: {}, gov: {}, city: {}, $other: { '.validate': false } },
   cl: { '.validate': 'newData.isString() && newData.val().length <= 60' }, si: { '.validate': 'newData.isString() && newData.val().length <= 120' },

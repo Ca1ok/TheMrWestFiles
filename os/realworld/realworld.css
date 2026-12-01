@@ -121,3 +121,12 @@ html.perf-low #rwCompass{backdrop-filter:none;-webkit-backdrop-filter:none;backg
 #rwBusted .b{text-align:center;padding:26px 34px;border-radius:22px;background:rgba(14,18,40,.96);border:2px solid #4a7bff;max-width:min(460px,92vw)}#rwBusted h2{margin:0 0 8px;font:900 46px system-ui;letter-spacing:.14em;color:#ff5a4d}#rwBusted p{margin:6px 0;font-size:15px}#rwBusted .s{opacity:.7;font-size:13px}
 @media (max-width:700px){#rwWanted{top:calc(236px + env(safe-area-inset-top,0px));right:10px}}
 #rwFlash{position:absolute;inset:0;background:#fff3dd;opacity:0;pointer-events:none}
+
+/* courier run HUD (jobs.js), nitro + wet-road + tyre readouts (game.js dash) */
+#rwJob{position:absolute;left:50%;top:calc(58px + env(safe-area-inset-top,0px));transform:translateX(-50%);display:none;align-items:center;gap:10px;padding:6px 8px 6px 14px;border-radius:14px;background:rgba(20,16,12,.62);color:#fff;font-weight:700;text-shadow:0 1px 3px #000;z-index:6;max-width:92vw}
+#rwJob.on{display:flex}#rwJob .t{font:800 11px system-ui,sans-serif;letter-spacing:.14em;color:#ffd24a}#rwJob .s{font:600 13px system-ui,sans-serif}#rwJob.low .s{color:#ff7a6a;animation:rwBlink 1s steps(2) infinite}
+#rwJob button{pointer-events:auto;border:0;border-radius:9px;background:rgba(255,255,255,.14);color:#fff;font:700 13px system-ui,sans-serif;padding:3px 9px;cursor:pointer}
+#rwDash .nit{position:relative;width:min(240px,60vw);height:14px;border-radius:8px;background:rgba(20,16,12,.55);overflow:hidden}#rwDash .nit i{position:absolute;left:0;top:0;bottom:0;background:#3cc6ff;transition:width .1s}#rwDash .nit.on i{background:#ffb02e;box-shadow:0 0 10px #ff8a1e}#rwDash .nit.lock i{background:#7a8591}
+#rwDash .nit em{position:absolute;inset:0;font:700 9.5px/14px system-ui,sans-serif;font-style:normal;letter-spacing:.12em;text-align:center}
+#rwDash .wet{padding:3px 12px;border-radius:10px;font:700 11px system-ui,sans-serif;letter-spacing:.1em;background:rgba(40,90,150,.7)}
+#rwTN{right:16px;top:116px;width:50px;height:50px;font-size:11px !important;display:none}#rw.drv-car #rwTN{display:block}

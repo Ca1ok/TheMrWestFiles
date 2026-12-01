@@ -25,8 +25,8 @@ const apply = r => r.tree;
 { const t = apply(run(world(), 'u1', a => { mv(a, 'pool', -10000000); a.ob = 1; })); const x = stamp(t, 'u1', a => { a.b += 1; a.sys.gov -= 1; }); x.c0 = NOW - 900 * DAY; no(H.update(t, { 'eco/acct/u1': x }, NOW, U), 'rewriting the creation date');
   const young = clone(t); young.eco.acct.u1.c0 = NOW - 2 * DAY; const sellG = (tree, g) => run(tree, 'u1', a => { mv(a, 'pool', -g); mv(a, 'gov', E.taxOnGross(g, 400)); });
   ok(sellG(young, 5000000), 'earning within the allowance (grant + $100k a day)'); no(sellG(young, 40000000), 'drawing far more from the pool than the account’s age allows');
-  const rich = clone(t); rich.eco.acct.u1.b = 4999999999999900; rich.eco.acct.u1.sys.pool = -4999999999999900; rich.eco.acct.u1.c0 = -86400000 * 1e9;
-  ok(sellG(rich, 100), 'earning up to the $50T cap'); no(sellG(rich, 1000), 'a wallet above $50 trillion'); }
+  const rich = clone(t); rich.eco.acct.u1.b = 8999999999999900; rich.eco.acct.u1.sys.pool = -8999999999999900; rich.eco.acct.u1.c0 = -86400000 * 1e9;
+  ok(sellG(rich, 100), 'earning up to the $90T cap'); no(sellG(rich, 1000), 'a wallet above $90 trillion'); }
 { const t = world(), g = run(t, 'u1', a => { mv(a, 'pool', -10000000); a.ob = 1; }); ok(g, 'the $100k welcome grant'); const t1 = apply(g);
   no(run(t1, 'u1', a => { mv(a, 'pool', -10000000); a.ob = 1; }), 'a second welcome grant');
   no(run(t, 'u1', a => { mv(a, 'pool', -10000001); a.ob = 1; }), 'a grant one cent too big');
@@ -243,4 +243,14 @@ const apply = r => r.tree;
     const tr = apply(rt(t0, 'u1', '5x4', rec())); no(rt(tr, 'u1', '5x4', rec({ t: NOW + 100 }), NOW + 100), 'two positions within 0.2 s'); ok(rt(tr, 'u1', '5x4', rec({ t: NOW + 300, v: 3, c: 2, p: 0.04, r: -0.1, s: 18.5, h: 0 }), NOW + 300), 'a vehicle position 0.3 s later (model, colour, pitch, roll, speed)'); no(rt(tr, 'u1', '5x4', rec({ t: NOW + 300, v: 99 }), NOW + 300), 'a junk vehicle model'); no(rt(tr, 'u1', '5x4', rec({ t: NOW + 300, s: 9999 }), NOW + 300), 'a junk speed'); no(rt(tr, 'u1', '5x4', rec({ t: NOW + 300, money: 1 }), NOW + 300), 'an unknown field next to the vehicle'); ok(rt(tr, 'u1', '5x4', rec({ t: NOW + 1000 }), NOW + 1000), 'a position a second later');
     ok(rt(tr, 'u1', '5x4', null), 'removing my own position (leaving / onDisconnect)'); ok(H.update(tr, { 'world/rt/5x4/u1': null, 'world/rt/6x4/u1': rec({ t: NOW + 1000 }) }, NOW + 1000, U), 'moving to the next cell');
   }
+// ---- the ledger law binds the admin too: admin edits can move money between an account and the pool, never create or destroy it ----
+{ const t = world(), a = JSON.parse(JSON.stringify(t.eco.acct.u1));
+  const mint = JSON.parse(JSON.stringify(a)); mint.b += 100000; mint.rev = (a.rev || 0) + 1;
+  no(H.update(t, { 'eco/acct/u1': mint }, NOW, H.ADMIN), 'admin raising cash WITHOUT the matching pool entry (money from nowhere)');
+  const burn = JSON.parse(JSON.stringify(a)); burn.b = 0; burn.rev = (a.rev || 0) + 1; if(a.b > 0) no(H.update(t, { 'eco/acct/u1': burn }, NOW, H.ADMIN), 'admin zeroing cash WITHOUT the matching pool entry (money destroyed)');
+  const give = JSON.parse(JSON.stringify(a)); give.b += 100000; give.sys.pool -= 100000; give.rev = (a.rev || 0) + 1;
+  ok(H.update(t, { 'eco/acct/u1': give }, NOW, H.ADMIN), 'admin raising cash WITH the pool paying for it (what Set cash writes)');
+  const take = JSON.parse(JSON.stringify(a)); take.b -= Math.min(a.b, 1000); take.sys.pool += Math.min(a.b, 1000); take.rev = (a.rev || 0) + 1;
+  ok(H.update(t, { 'eco/acct/u1': take }, NOW, H.ADMIN), 'admin lowering cash with the pool receiving it');
+}
 console.log('rules ok');

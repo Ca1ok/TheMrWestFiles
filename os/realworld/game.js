@@ -19,14 +19,15 @@
     rootEl.innerHTML = `<canvas id="rwc" tabindex="0"></canvas><div id="rwHud">
       <div class="rw-top"><button class="rw-btn" id="rwPhone" title="Open WestOS (P)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg><span>Phone</span></button><button class="rw-btn" id="rwTravel" title="Travel (M)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg><span>Travel</span></button><button class="rw-btn" id="rwUnstuck" title="Stuck? Move to the nearest clear ground (U)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v5M12 16v5M3 12h5M16 12h5"/><circle cx="12" cy="12" r="2"/></svg><span>Unstuck</span></button><button class="rw-btn" id="rwGfx" title="Graphics settings (G: next preset)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></svg><span>Auto</span></button><span class="rw-chip" id="rwClock"></span><span class="rw-chip" id="rwCash"></span></div>
       <div id="rwCompass"><canvas id="rwCompassC" width="560" height="46"></canvas><i></i><div id="rwCompassLbl"></div></div><div id="rwLoc"></div><div id="rwCross"></div><div id="rwTip"></div><div id="rwPrompt"></div><div id="rwDash"></div><canvas id="rwMap" width="168" height="168"></canvas><div id="rwLabels"></div>
-      <div id="rwDlg"></div><div id="rwHelp"><div><b>W A S D</b> walk</div><div><b>Shift</b> run &nbsp; <b>Space</b> jump</div><div><b>Mouse</b> look (click to capture)</div><div><b>E</b> open a door / talk to someone</div><div><b>U</b> stuck? move to clear ground</div><div><b>G</b> graphics preset &nbsp; (top bar: all graphics settings)</div><div><b>M</b> map &nbsp; <b>P</b> phone (WestOS)</div><div><b>Esc</b> release the mouse</div></div><div id="rwPause">Click to look around</div>
-      <div id="rwTouch"><div id="rwStick"><i></i></div><button id="rwBtnE">E</button><button id="rwBtnJ">⤒</button><button id="rwBtnR">Run</button><div id="rwDrv"><button id="rwTG">Gas</button><button id="rwTB">Brake</button><button id="rwTH">Hand</button><button id="rwTV">View</button><button id="rwTT">Taxi</button></div></div>
+      <div id="rwDlg"></div><div id="rwHelp"><div><b>W A S D</b> walk</div><div><b>Shift</b> run &nbsp; <b>Space</b> jump</div><div><b>Shift + Space</b> (held, moving) bunny-hop: every landing adds speed — let go and it resets</div><div><b>Mouse</b> look (click to capture)</div><div><b>E</b> open a door / talk to someone</div><div><b>U</b> stuck? move to clear ground</div><div><b>G</b> graphics preset &nbsp; (top bar: all graphics settings)</div><div><b>M</b> map &nbsp; <b>P</b> phone (WestOS)</div><div><b>Esc</b> release the mouse</div></div><div id="rwPause">Click to look around</div>
+      <div id="rwTouch"><div id="rwStick"><i></i></div><button id="rwBtnE">E</button><button id="rwBtnJ">⤒</button><button id="rwBtnR">Run</button><div id="rwDrv"><button id="rwTG">Gas</button><button id="rwTB">Brake</button><button id="rwTH">Hand</button><button id="rwTN">Nitro</button><button id="rwTV">View</button><button id="rwTT">Taxi</button></div></div>
       <div id="rwLoad"><div class="t">Stepping outside…</div><div class="bar"><i></i></div></div><div id="rwFade"></div></div>`;
     screen.insertBefore(rootEl, document.getElementById('menubar'));
     const cv = $('#rwc'), S = { running: false, phone: false, mode: 'world', nh: 64, nd: 1, scale: 1, fps: 60, holdUntil: 0, loading: true, t0: 0 };
     let gfx = null, st = null, net = null, scr = null, npcs = null, dlg = null, raf = 0, last = 0, cells = null, cooldown = 0, toastT = 0, helpShown = false;
     const P = { x: 700, y: 0, z: 560, vx: 0, vz: 0, vy: 0, yaw: 0, pitch: 0, mv: 0, bob: 0, inside: false, grounded: true, cy: 0 };
     const keys = {}, touch = { on: false, mx: 0, mz: 0, run: false, jump: false, look: null, stick: null };
+    let wx = null, wxAt = 0, baseEnv = null, blkMesh = null, blkVer = -1, jobMesh = null, jobVer = -1, nitAt = 0; const wxOn = () => { try{ return OS.prefs.get('rwWeather') !== false; }catch(e){ return true; } }, wxGrip = () => wx ? wx.grip : 1;   // weather.js: same sky for everybody (world clock); pref rwWeather = false switches the weather off
     let env = null, envAt = 0, grade = null, dyn = { plots: null, marks: null, sig: '' }, dynCols = [], dynColsA = null, dynDoors = [], botList = [], botsAt = 0, npcAt = 0, labelsEl = $('#rwLabels'), labelPool = [];
     let inBuf = new Float32Array(8 * 16), actorBuf = new Float32Array(8 * 256), carBuf = new Float32Array(8 * 128), sunTick = 0, frames = 0, fpsT = 0, adaptT = 0, lookNpc = null, curDoor = null, curNpc = null;
     const toast = m => { try{ OS.toast(m); }catch(e){} };
@@ -75,10 +76,14 @@
      * springs back; left / right button = gas / brake or throttle up / down; wheel = throttle) and TOUCH (the left stick + big on-screen buttons). The physics is os/realworld/drive.js (pure, tested). */
     const Dr = RW.Drive, mouse = { px: 0, py: 0, sx: 0, sy: 0, l: false, rb: false, at: 0, in: false }, tb = {};
     /* the crime layer (crime.js): lock-picking, wanted level, cops, crime report. If the module failed to load the world still works (no-op stub). */
-    const NOCRIME = { update(){}, keep: () => true, extra: () => [], prompt: () => null, breakIn(){}, toggleReport(){}, act(){}, busy: () => false, ver: () => 0, cols: () => null, park(){}, impound(){}, reset(){}, hotwire: () => false };
+    const NOCRIME = { update(){}, keep: () => true, extra: () => [], prompt: () => null, breakIn(){}, toggleReport(){}, act(){}, busy: () => false, ver: () => 0, cols: () => null, park(){}, impound(){}, reset(){}, hotwire: () => false, geom: () => ({ ver: 0, strips: [] }) };
+    const NOJOBS = { act(){}, update(){}, active: () => false, cancel(){}, ver: () => 0, target: () => null, view: () => null };
     const crime = RW.Crime ? RW.Crime.create({ OS, P, T, L, G, VD, VH, Dr, V, el: rootEl, toast, bots: () => botList, driving: () => !!dv, drivingState: () => dv, uiBusy: () => uiOpen(), locked: () => locked(),
       rebuild: () => { V.sig = ''; rebuildVehicles(); }, startDrive: q => startDrive(q), leaveCar: () => { if(dv) endDrive(); }, findFree: (x, z, c, y, o) => findFree(x, z, c, y, o), disabled: () => cells.disabled(), resolve: (x, z, y, sets, dis, r) => Phys.resolve(x, z, y, sets, dis, r), sets: () => collSets(), lift: (x, z) => kerbLift(x, z),
-      appUiOpen: () => !!(S.phone || S.dialog || document.querySelector('#windows .win:not(.hidden)')), inside: () => !!(S.room || S.cell), speed: () => dv ? Math.hypot(dv.s.u || 0, dv.s.v || 0) : Math.hypot(P.vx, P.vz), teleport: (x, z, y) => teleport(x, z, y), atStation: () => !!(S.room && S.room.door && S.room.door.id === 'police'), place: () => '' }) : NOCRIME;
+      appUiOpen: () => !!(S.phone || S.dialog || document.querySelector('#windows .win:not(.hidden)')), inside: () => !!(S.room || S.cell), speed: () => dv ? Math.hypot(dv.s.u || 0, dv.s.v || 0) : Math.hypot(P.vx, P.vz), teleport: (x, z, y) => teleport(x, z, y), atStation: () => !!(S.room && S.room.door && S.room.door.id === 'police'), place: () => '', streets: (x, z) => streetSegs(x, z), shake: v => { if(dv) dv.shake = Math.max(dv.shake, v); }, grip: () => wxGrip() }) : NOCRIME;
+    /* courier runs (jobs.js): the clerk in the Town Hall hands them out; the ONLY money path is OS.games.award('courier', …) (same payout rules as minigames) */
+    const jobs = RW.Jobs ? RW.Jobs.create({ OS, P, el: rootEl, toast, speed: () => dv ? Math.hypot(dv.s.u || 0, dv.s.v || 0) : Math.hypot(P.vx, P.vz), houses: (x, z, r) => housesNear(x, z, r) }) : NOJOBS;
+    RW.jobsState = () => ({ active: jobs.active(), target: jobs.target(), view: jobs.view() }); RW.jobsAct = a => jobs.act(a); RW.weatherState = () => wx; RW.uiState = () => ({ ui: uiOpen(), loading: !!S.loading, dialog: !!S.dialog, phone: !!S.phone });   // read-only debug / test hooks
     let dv = null, dashAt = 0, dashHtml = '';
     /* ---- crash effects (fx.js): plane = explosion + burning wreck; car = damage → smoke (white wisps → black smoke → flames), weaker engine, a pull to one side, sparks on impact ---- */
     let fx = null, fxA = null, fxD = null, flashEl = null, flashO = 0, wreckN = 0; const dmgMap = new Map();
@@ -133,7 +138,7 @@
     function endDrive(mode, msg){
       if(!dv) return; const d = dv, q = d.q, s = d.s;
       if(fx && d.car){ fx.removeEmitter(emId(q)); if(mode === 'home'){ dmgSet(q, 0); } else if(d.dmg >= 0.2 && mode !== 'crash'){ const b = bonnet(s, d.m.drive.len); fx.setEmitter(emId(q), { kind: 'smoke', k: d.dmg, ttl: 25 + 70 * d.dmg, x: b.x, y: T.height(b.x, b.z) + 0.95, z: b.z, get: null }); } }   // a wrecked car you leave keeps smoking where it stands
-      dv = null; S.drive = null; rootEl.classList.remove('driving', 'drv-car', 'drv-plane'); $('#rwBtnE').textContent = 'E'; tb.gas = tb.brake = tb.hand = false; mouse.l = mouse.rb = false;
+      dv = null; S.drive = null; rootEl.classList.remove('driving', 'drv-car', 'drv-plane'); $('#rwBtnE').textContent = 'E'; tb.gas = tb.brake = tb.hand = tb.nitro = false; mouse.l = mouse.rb = false;
       q.driven = false; q.pitch = q.roll = 0; q.y = null;
       if(q.stolen){ if(mode === 'crash'){ crime.impound(q); mode = 'wreck'; } else { q.x = s.x; q.z = s.z; q.yaw = s.yaw; crime.park(q); if(mode === 'home') mode = undefined; } }   // a stolen car stays where you leave it (session only), never goes to your garage
       if(mode === 'home' || mode === 'crash'){
@@ -207,7 +212,7 @@
       const mx = busy ? 0 : dz(lk ? mouse.sx : (mouse.in ? mouse.px : 0)), my = busy ? 0 : dz(lk ? mouse.sy : (mouse.in ? mouse.py : 0)), sx = tc ? touch.mx : 0, sy = tc ? touch.mz : 0;
       const gas = !busy && (k.KeyW || k.ArrowUp && d.car || tb.gas || mouse.l || sy < -0.35), back = !busy && (k.KeyS || k.ArrowDown && d.car || tb.brake || mouse.rb || sy > 0.35 && d.car);
       const kRoll = key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft'), roll = kRoll || (Math.abs(sx) > 0.05 ? sx : mx);
-      if(d.car) return { thr: (gas ? 1 : 0) - (back ? 1 : 0), steer: clamp(roll, -1, 1), brake: 0, hand: (!busy && (k.Space || k.ShiftLeft || tb.hand)) ? 1 : 0 };
+      if(d.car) return { thr: (gas ? 1 : 0) - (back ? 1 : 0), steer: clamp(roll, -1, 1), brake: 0, hand: (!busy && (k.Space || k.ShiftLeft || tb.hand)) ? 1 : 0, boost: (!busy && (k.KeyN || tb.nitro)) ? 1 : 0 };
       d.thr = clamp(d.thr + ((gas ? 1 : 0) - (back ? 1 : 0)) * dt * 0.45, 0, 1);
       const kPitch = key('ArrowDown', 'ArrowUp') ? (k.ArrowDown ? 1 : 0) - (k.ArrowUp ? 1 : 0) : 0, raw = kPitch || (tc && Math.abs(sy) > 0.05 ? sy : my), pT = clamp(d.inv ? -raw : raw, -1, 1);
       d.pitchIn = kPitch ? ramp(d.pitchIn, pT * 0.75, dt, 1.3, 5) : pT;        // keys give up to 75 % of the stick, slowly: a held key cannot zoom the plane into a stall
@@ -216,7 +221,7 @@
     }
     function driveCamera(dt){
       const d = dv, s = d.s, c = d.cam, car = d.car, sp = Math.abs(s.speed), m = d.m, len = car ? m.drive.len : m.fly.len;
-      c.fov = (cfg.fov + clamp(sp / (car ? 60 : 110), 0, 1) * (car ? 12 : 8)) * Math.PI / 180; d.shake = Math.max(0, d.shake - dt * 2.5); const sh = d.shake * 0.15;
+      c.fov = (cfg.fov + clamp(sp / (car ? 60 : 110), 0, 1) * (car ? 12 : 8) + (car ? (s.boost || 0) * 7 : 0)) * Math.PI / 180; d.shake = Math.max(0, d.shake - dt * 2.5); const sh = d.shake * 0.15;
       if(d.wreck){                                                                                 // the plane is gone: a slow orbit round the fireball, shaking with the blast
         const w = d.wreck, ang = s.yaw + Math.PI * 0.8 + w.t * 0.2, r = 26 + w.t * 3.5, gx = s.x + Math.sin(ang) * r, gz = s.z - Math.cos(ang) * r, js = (fx ? fx.shake : 0) * 0.5, gy = T.height(gx, gz);
         const px = gx + (Math.random() - 0.5) * js, py = Math.max(gy + 2.2, s.y + 7 - w.t) + (Math.random() - 0.5) * js, pz = gz, tx = s.x, ty = s.y + 3.5 + w.t * 1.2, tz = s.z, dx = tx - px, dy = ty - py, dzz = tz - pz;
@@ -238,14 +243,14 @@
       const s = d.s, tc = touch.on, now = performance.now() - d.t0;
       if(d.wreck) return 'E or Esc — skip';
       if(d.engine === false) return 'Engine dead — hotwire it · Esc to climb out';
-      if(d.car) return tc ? 'Stick steers · Gas / Brake · Exit' : 'W gas · S brake / reverse · A D steer · Space handbrake · V view · E get out · H back home · U unstuck';
+      if(d.car) return tc ? 'Stick steers · Gas / Brake · Exit' : 'W gas · S brake / reverse · A D steer · Space handbrake · N nitro · V view · E get out · H back home · U unstuck';
       if(s.onGround) return tc ? 'Thr ▲ to full, then pull the stick down at ' + kmh(s.P.vr) + ' km/h · Brake at idle = reverse · Taxi = runway · Stuck? tap Unstuck' : 'W throttle up · hold S at idle to reverse · A D steer · pull back (↓) at ' + kmh(s.P.vr) + ' km/h · Space brakes · T runway · U unstuck · V view · E exit';
       return tc ? 'Stick: pitch + bank · Thr ▲▼ · land on the runway' : 'Mouse or ↑↓ pitch · A D bank · W S throttle · Space brakes · I invert · V view · H hangar';
     }
     function dash(t){
       if(t - dashAt < 100) return; dashAt = t; const d = dv, s = d.s; let h;
       if(d.wreck) h = '<div class="warn">CRASHED</div>';
-      else if(d.car) h = (d.dmg >= 0.2 ? '<div class="warn">ENGINE ' + Math.round((1 - d.dmg) * 100) + '%</div>' : '') + '<div class="spd"><b>' + kmh(s.u) + '</b><small>km/h' + (s.u < -0.5 ? ' · R' : '') + '</small></div>';
+      else if(d.car) h = (d.dmg >= 0.2 ? '<div class="warn">ENGINE ' + Math.round((1 - d.dmg) * 100) + '%</div>' : '') + '<div class="spd"><b>' + kmh(s.u) + '</b><small>km/h' + (s.u < -0.5 ? ' · R' : '') + '</small></div>' + (s.tyre > 0.05 ? '<div class="warn">TYRES ' + Math.round((1 - s.tyre) * 100) + '%</div>' : '') + (wx && wx.wet > 0.25 ? '<div class="wet">WET ROAD · grip ' + Math.round(wx.grip * 100) + '%</div>' : '') + '<div class="nit' + (s.boosting ? ' on' : '') + (s.nlock ? ' lock' : '') + '"><i style="width:' + Math.round(s.nitro * 100) + '%"></i><em>NITRO · N</em></div>';
       else { const warn = s.stallWarn ? '<div class="warn">STALL</div>' : (!s.onGround && s.alt < 70 && s.vy < -7 ? '<div class="warn">PULL UP</div>' : (s.onGround && s.speed > s.P.vr * 0.98 ? '<div class="ok">ROTATE</div>' : ''));
         h = warn + '<div class="row"><span>SPEED<b>' + kmh(s.ias) + '</b>' + (s.onGround && s.speed < -0.3 ? '<small>REVERSE</small>' : '') + '</span><span>ALT<b>' + Math.round(s.alt) + '</b></span><span>V/S<b>' + (s.vy >= 0 ? '+' : '') + s.vy.toFixed(1) + '</b></span></div><div class="thr"><i style="width:' + Math.round(d.thr * 100) + '%"></i><em>THROTTLE ' + Math.round(d.thr * 100) + '%</em></div>'; }
       h += '<div class="hint">' + esc(driveHint(d)) + '</div>'; if(h !== dashHtml){ dashHtml = h; $('#rwDash').innerHTML = h; }
@@ -254,7 +259,7 @@
       const d = dv, s = d.s, q = d.q, inp = readDrive(dt, busy);
       if(d.car && d.dmg > 0.35){ if(inp.thr > 0 && d.dmg > 0.5) inp.thr *= Math.max(0, 1 - (d.dmg - 0.5) * 2); inp.steer = (inp.steer || 0) + d.pull * (d.dmg - 0.35) * 0.35; }   // a damaged car loses power and pulls to one side
       if(!d.hold && !d.wreck && d.engine !== false){
-        const sets = collSets(), dis = cells.disabled(), world = { ground: T.height, lift: kerbLift, push: (x, z, y, r) => { const o = Phys.resolve(x, z, y, sets, dis, r); return { x: o.x, z: o.z }; } };
+        const sets = collSets(), dis = cells.disabled(), world = { ground: T.height, lift: kerbLift, grip: wxGrip(), push: (x, z, y, r) => { const o = Phys.resolve(x, z, y, sets, dis, r); return { x: o.x, z: o.z }; } };
         const sx0 = s.x, sz0 = s.z;
         if(d.car) Dr.stepCar(s, inp, dt, world); else Dr.stepPlane(s, inp, dt, world);
         if(T.isWater(s.x, s.z)){                                                              // the sea: a car stops at the waterline; a plane that touches down on it ditches
@@ -266,7 +271,7 @@
         if(r > lim){ const nx = s.x / r, nz = s.z / r; s.x = nx * lim; s.z = nz * lim; if(d.car){ s.u *= 0.2; s.v *= 0.2; } else { const vo = s.vx * nx + s.vz * nz; if(vo > 0){ s.vx -= vo * nx; s.vz -= vo * nz; } }
           if(t - d.edgeAt > 4000){ d.edgeAt = t; toast('That is the edge of the map — turn around.'); } }
       }
-      if(fx && d.car && !d.wreck){ if(s.hit > 2.5 && t - d.hitAt > 120){ d.hitAt = t; carHit(d, s.hit); carSmoke(d); } }
+      if(fx && d.car && !d.wreck){ if(s.hit > 2.5 && t - d.hitAt > 120){ d.hitAt = t; carHit(d, s.hit); carSmoke(d); } if(s.boosting && t - nitAt > 90){ nitAt = t; const L2 = d.m.drive.len * 0.5; fx.impact(s.x - Math.sin(s.yaw) * L2, s.y + 0.45, s.z + Math.cos(s.yaw) * L2, -Math.sin(s.yaw), Math.cos(s.yaw), 0.22); } }
       q.x = s.x; q.z = s.z; q.yaw = s.yaw; q.y = s.y + (d.car ? 0.1 : 0.05); q.pitch = s.pitch; q.roll = s.roll;
       P.x = s.x; P.z = s.z; P.y = P.cy = s.y; P.vx = P.vz = P.vy = 0; P.inside = false; P.mv = 0; curNpc = curDoor = null; V.look = null;
       if(q.rentEnd && OS.now() >= q.rentEnd){ endDrive('home', 'Your rental ' + d.m.name + ' has been returned to the dealer — the day is up.'); return; }       // a 24 h rental ends even while you are at the wheel
@@ -286,7 +291,7 @@
       st = RW.Streamer.create(gfx, { nh: S.nh, radius: perfLow() ? cfg.perfStart : cfg.startRadius, base: 'os/realworld/', skip: farSea }); initQuality(); gfx.onRestore = () => { st.free(); st = RW.Streamer.create(gfx, { nh: S.nh, radius: perfLow() ? cfg.perfStart : cfg.startRadius, skip: farSea }); initQuality(); };
       net = RW.Net.create(K); cells = RW.Cells.create(gfx); if(RW.FX){ fx = RW.FX.create(); fxA = new Float32Array(RW.FX.MAX * 8); fxD = new Float32Array(RW.FX.MAX * 8); } if(RW.Assets && !RW.Assets.tried){ RW.Assets.tried = true; RW.Assets.ready = RW.Assets.load('assets/world/').catch(() => {}); } return true;
     }
-    function gpuDown(){ if(!gfx) return; try{ if(net) net.stop(); if(st) st.free(); if(scr) scr.clear(); if(cells) cells.clear(); if(dyn.plots) gfx.free(dyn.plots); if(dyn.marks) gfx.free(dyn.marks); ocean = null; gfx.destroy(); }catch(e){} if(fx) fx.clear(); if(flashEl){ flashEl.remove(); flashEl = null; flashO = 0; } fx = fxA = fxD = null; dmgMap.clear(); gfx = st = net = scr = npcs = cells = null; S.cell = null; S.room = null; S.busy = false; P.inside = false; closeDialog(true); dyn = { plots: null, marks: null, sig: '' }; const c2 = cv.cloneNode(false); cv.replaceWith(c2); }
+    function gpuDown(){ if(!gfx) return; try{ if(net) net.stop(); if(st) st.free(); if(scr) scr.clear(); if(cells) cells.clear(); jobs.cancel(); if(dyn.plots) gfx.free(dyn.plots); if(dyn.marks) gfx.free(dyn.marks); if(blkMesh) gfx.free(blkMesh); if(jobMesh) gfx.free(jobMesh); blkMesh = jobMesh = null; blkVer = jobVer = -1; ocean = null; gfx.destroy(); }catch(e){} if(fx) fx.clear(); if(flashEl){ flashEl.remove(); flashEl = null; flashO = 0; } fx = fxA = fxD = null; dmgMap.clear(); gfx = st = net = scr = npcs = cells = null; S.cell = null; S.room = null; S.busy = false; P.inside = false; closeDialog(true); dyn = { plots: null, marks: null, sig: '' }; const c2 = cv.cloneNode(false); cv.replaceWith(c2); }
 
     /* ---------------- spawn / travel ---------------- */
     const homePose = () => { const h = OS.homes.home && OS.homes.home(); if(!h || !h.g) return null; const p = RW.Nav.housePose(+String(h.id).slice(1)); return p ? Object.assign({ n: 'Home · ' + p.name }, p) : null; };
@@ -367,6 +372,20 @@
       for(const c of a){ const dx = c.x1 - c.x0, dz = c.z1 - c.z0, l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - c.x0) * dx + (z - c.z0) * dz) / l2)), d = Math.hypot(x - (c.x0 + dx * t), z - (c.z0 + dz * t)); if(d < c.hw) return 0; if(d < c.pad && !c.edge) kerb = 0.115; }
       return kerb;
     }
+
+    /* ---- helpers for the roadblocks (crime.js) and the courier runs (jobs.js) ---- */
+    function streetSegs(cx, cz){ const out = []; let segs = []; try{ segs = L.streetsNear(cx - 320, cz - 320, cx + 320, cz + 320); }catch(e){}
+      for(const sg of segs){ const len = Math.hypot(sg.b[0] - sg.a[0], sg.b[1] - sg.a[1]), n = Math.max(2, Math.ceil(len / 10)); let pp = null; for(let q = 0; q <= n; q++){ const w = L.warp(sg.a[0] + (sg.b[0] - sg.a[0]) * q / n, sg.a[1] + (sg.b[1] - sg.a[1]) * q / n); if(pp) out.push({ x0: pp[0], z0: pp[1], x1: w[0], z1: w[1], hw: sg.hw }); pp = w; } } return out; }
+    function housesNear(x, z, r){ const out = []; try{ L.blocksNear(x - r, z - r, x + r, z + r, 6).forEach(b => b.houses.forEach(h => { if(h.idx >= (S.nh || 512)) return; const p = RW.Nav.housePose(h.idx); if(p && Math.hypot(p.x - x, p.z - z) <= r) out.push({ i: h.idx, x: p.x, z: p.z, name: p.name }); })); }catch(e){} return out; }
+    /* roadblock strips (spikes + cones) and the delivery beacon are tiny meshes rebuilt only when their version changes */
+    function syncExtras(){
+      const gm = crime.geom(); if(gm.ver !== blkVer){ blkVer = gm.ver; if(blkMesh){ gfx.free(blkMesh); blkMesh = null; }
+        if(gm.strips.length){ const mb = new M.MB(2048); gm.strips.forEach(st => { const y = st.y + 0.05, rx = Math.cos(st.yaw), rz = Math.sin(st.yaw), fx = Math.sin(st.yaw), fz = -Math.cos(st.yaw); mb.boxR(st.x, st.z, st.half, st.depth * 0.8, st.yaw, y, y + 0.05, '#232328', '#2d2d33');
+          for(let k = -st.half + 0.3; k <= st.half - 0.3; k += 0.45) for(const r of [-0.25, 0.25]) mb.cone(st.x + rx * k + fx * r, st.z + rz * k + fz * r, y + 0.05, y + 0.24, 0.06, 5, '#cfd4dc');
+          [-1, 1].forEach(sd => mb.cone(st.x + rx * (st.half + 0.6) * sd, st.z + rz * (st.half + 0.6) * sd, y, y + 0.7, 0.28, 8, '#ff6a1a')); }); blkMesh = gfx.upload(mb.finish()); } }
+      const jv = jobs.ver(); if(jv !== jobVer){ jobVer = jv; if(jobMesh){ gfx.free(jobMesh); jobMesh = null; } const tg = jobs.target();
+        if(tg){ const mb = new M.MB(128), y = T.height(tg.x, tg.z); mb.boxAA(tg.x - 0.18, y, tg.z - 0.18, tg.x + 0.18, y + 38, tg.z + 0.18, '#ffd24a', '#ffd24a', 200); mb.boxAA(tg.x - 0.9, y, tg.z - 0.9, tg.x + 0.9, y + 0.12, tg.z + 0.9, '#ffd24a', '#ffd24a', 200); jobMesh = gfx.upload(mb.finish()); } }
+    }
     const collSets = () => { const sets = []; if(!S.room){ st.nearCols(P.x, P.z, c => sets.push({ a: c, st: 8 })); if(dynColsA) sets.push({ a: dynColsA, st: 8 }); if(V.cols) sets.push({ a: V.cols, st: 8 }); const cc = crime.cols(); if(cc && !(dv && dv.car)) sets.push({ a: cc, st: 8 }); if(footA && !dv) sets.push({ a: footA, st: 8 }); } if(S.room){ const cs = cells.sets(); for(let i = 0; i < cs.length; i++) sets.push(cs[i]); } return sets; };
 
     /* ---------------- people & cars ---------------- */
@@ -441,7 +460,7 @@
         const ap = c.ap, tp = (q.f || 0) * ap.L.len;
         if(!q.isCar){ c.after = (c.after || 0) + dt; c.settle = (ap.done && Math.abs(c.s.u) < 0.3) ? (c.settle || 0) + dt : 0; if(c.settle > 1.2 || c.after > 45 || d2 > 120 * 120){ q.cs = null; continue; } } else { c.after = 0; c.settle = 0; }   // after the drive: until it stands, then the parked car takes its place
         if(q.isCar && (Math.abs(tp - ap.d) > 90 || ap.lost) && d2 > 55 * 55){ const pose = Tr.seed(ap, q.f || 0); c.s.x = pose.x; c.s.z = pose.z; c.s.yaw = pose.yaw; c.s.u = Math.min(ap.vc, q.sp || 0); c.s.v = 0; c.s.r = 0; ap.lost = false; ap.lostN = 0; }
-        const sx = c.s.x, sz = c.s.z, sets = localSets(c, sx, sz), world = { ground: T.height, lift: kerbLift, push: (x, z, y, r) => { const o = Phys.resolve(x, z, y, sets, dis, r); return { x: o.x, z: o.z }; } };
+        const sx = c.s.x, sz = c.s.z, sets = localSets(c, sx, sz), world = { ground: T.height, lift: kerbLift, grip: wxGrip(), push: (x, z, y, r) => { const o = Phys.resolve(x, z, y, sets, dis, r); return { x: o.x, z: o.z }; } };
         c.s.bump = 0; const inp = Tr.control(ap, c.s, dt, t / 1000, { bodies: sense.concat(act.map(a => a.body)), tp: q.isCar ? tp : null, stopAtEnd: true });
         Dr.stepCar(c.s, inp, dt, world); const d = c.m.drive, body = { s: c.s, hl: d.len / 2, hw: d.wid / 2 }; c.body = body; act.push(c); npcBodies.push(body);
       }
@@ -518,6 +537,7 @@
     function compassItems(){
       const out = [], my = me(), H = OS.homes; let homeRec2 = null, homeG = null;
       try{ Object.keys(LM).forEach(id => { const p = L.poi(id); if(p) out.push({ k: 'poi', g: LM[id], x: p.x, z: p.z, name: poiName(id), own: false }); }); const pc = L.content(0, 0); if(pc) out.push({ k: 'poi', g: 'star', x: pc.cx, z: pc.cz, name: 'Town Square', own: false }); }catch(e){}
+      { const jt = jobs.target(); if(jt) out.push({ k: 'poi', g: 'star', x: jt.x, z: jt.z, name: 'Delivery', own: true }); }
       if(my){
         const house = (id, label, home) => { try{ const h = L.house(+String(id).slice(1)); if(!h || !h.g) return null; let ad = ''; try{ const w = G.house(+String(id).slice(1)); ad = w && w.addr ? ' · ' + w.addr : ''; }catch(e){} out.push({ k: 'house', g: 'house', x: h.g.x, z: h.g.y, name: label + ad, own: true, home }); return h.g; }catch(e){ return null; } };
         try{ homeRec2 = H.home && H.home(); if(homeRec2) homeG = house(homeRec2.id, homeRec2.owned ? 'Your home' : 'Rented home', true); }catch(e){}
@@ -573,6 +593,7 @@
       if(t - mmAt < 160) return; mmAt = t; const W = 168, c = mm; c.clearRect(0, 0, W, W); c.save(); c.beginPath(); c.arc(84, 84, 82, 0, TAU); c.clip(); c.fillStyle = 'rgba(20,24,20,.72)'; c.fillRect(0, 0, W, W); const sc = 0.62; c.translate(84, 84); c.rotate(-P.yaw); c.scale(sc, sc);
       if(S.mode === 'world' && st){ c.fillStyle = 'rgba(190,190,200,.55)'; st.nearCols(P.x, P.z, cols => { for(let i = 0; i < cols.length; i += 8){ if(cols[i] === 1) continue; const dx = cols[i + 1] - P.x, dz = cols[i + 2] - P.z; if(dx * dx + dz * dz > 14000) continue; c.save(); c.translate(dx, dz); c.rotate(Math.atan2(cols[i + 6], cols[i + 5])); c.fillRect(-cols[i + 3], -cols[i + 4], cols[i + 3] * 2, cols[i + 4] * 2); c.restore(); } });
         Object.keys(BUILDINGS).forEach(id => { const p = L.poi(id); if(!p) return; const dx = p.x - P.x, dz = p.z - P.z; if(dx * dx + dz * dz < 20000){ c.fillStyle = '#ffd24a'; c.beginPath(); c.arc(dx, dz, 5, 0, TAU); c.fill(); } });
+        { const jt = jobs.target(); if(jt){ const dx = jt.x - P.x, dz = jt.z - P.z, d = Math.hypot(dx, dz), k = d > 100 ? 100 / d : 1; c.fillStyle = '#ffd24a'; c.beginPath(); c.arc(dx * k, dz * k, 6, 0, TAU); c.fill(); } }
         c.fillStyle = '#ff9a4a'; for(const q of botList){ if(!q.vis) continue; const dx = q.x - P.x, dz = q.z - P.z; if(dx * dx + dz * dz < 14000){ c.beginPath(); c.arc(dx, dz, 2.6, 0, TAU); c.fill(); } } c.fillStyle = '#5aa0ff'; if(net) net.others.forEach(o => { const dx = o.x - P.x, dz = o.z - P.z; if(!o.inside && dx * dx + dz * dz < 17000){ if(o.v){ c.save(); c.translate(dx, dz); c.rotate(o.yaw); c.fillRect(-2.6, -4.6, 5.2, 9.2); c.restore(); } else { c.beginPath(); c.arc(dx, dz, 3.4, 0, TAU); c.fill(); } } }); }
       c.restore(); c.save(); c.translate(84, 84); c.fillStyle = '#fff'; c.beginPath(); c.moveTo(0, -8); c.lineTo(5, 6); c.lineTo(0, 3); c.lineTo(-5, 6); c.closePath(); c.fill(); c.restore(); c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = 2; c.beginPath(); c.arc(84, 84, 82, 0, TAU); c.stroke(); c.fillStyle = '#fff'; c.font = '700 11px system-ui'; c.fillText('N', 80 + Math.sin(P.yaw) * 70 - 0, 88 - Math.cos(P.yaw) * 70);
     }
@@ -582,7 +603,7 @@
     let hudT = 0, hudLoc = '', lastTip = '';
     function hud(t){
       if(t - hudT < 250) return; hudT = t; const loc = districtName(); if(loc !== hudLoc){ hudLoc = loc; const e = $('#rwLoc'); e.textContent = loc; e.classList.add('show'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('show'), 3200); }
-      $('#rwPause').classList.toggle('show', S.running && !dv && !S.phone && !uiOpen() && !locked() && !touch.on && !S.loading); $('#rwClock').textContent = clockText(); try{ $('#rwCash').textContent = '$' + (OS.cash() || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }catch(e){}
+      $('#rwPause').classList.toggle('show', S.running && !dv && !S.phone && !uiOpen() && !locked() && !touch.on && !S.loading); $('#rwClock').textContent = clockText() + (wx && wx.name !== 'Clear' ? ' · ' + wx.name : ''); try{ $('#rwCash').textContent = '$' + (OS.cash() || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }catch(e){}
       const tipEl = $('#rwTip'), tip = lookNpc && S.mode === 'world' ? (G.bot(lookNpc.n).name + ' · ' + lookNpc.b.job + (lookNpc.why ? ' — ' + (G.WHY[lookNpc.why] || '') : '')) : ''; if(tip !== lastTip){ lastTip = tip; tipEl.textContent = tip; tipEl.classList.toggle('show', !!tip); }
     }
 
@@ -590,7 +611,7 @@
     const uiOpen = () => S.phone || S.loading || !!S.dialog || crime.busy() || !!document.querySelector('#windows .win:not(.hidden)');
     const locked = () => document.pointerLockElement === cv;
     const onKey = (e, d) => { if(!S.running || S.phone) return; const k = e.code; if(d && k === 'Escape' && S.dialog){ closeDialog(); return; } if(d && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !S.dialog && (k === 'KeyJ' || k === 'KeyF') && !uiOpen()){ if(k === 'KeyJ'){ crime.toggleReport(); e.preventDefault(); return; } if(!dv && !S.room){ crime.breakIn(); e.preventDefault(); return; } } if(d && (k === 'KeyM') && !uiOpen()){ openMap(); e.preventDefault(); return; } if(d && k === 'KeyP' && !e.ctrlKey && !e.metaKey){ phone(true); e.preventDefault(); return; }
-      if(uiOpen()) return; if(d && k === 'KeyU' && !e.ctrlKey && !e.metaKey){ unstuck(); e.preventDefault(); return; } if(d && k === 'KeyG' && !e.ctrlKey && !e.metaKey && !e.repeat){ cycleQuality(); e.preventDefault(); return; } if(dv && d && driveKey(k, e)) return; if(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyE', 'Enter'].includes(k)){ keys[k] = d; e.preventDefault(); if(d && (k === 'KeyE' || k === 'Enter')) interact(); } };
+      if(uiOpen()) return; if(d && k === 'KeyU' && !e.ctrlKey && !e.metaKey){ unstuck(); e.preventDefault(); return; } if(d && k === 'KeyG' && !e.ctrlKey && !e.metaKey && !e.repeat){ cycleQuality(); e.preventDefault(); return; } if(dv && d && driveKey(k, e)) return; if(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyE', 'Enter', 'KeyN'].includes(k)){ keys[k] = d; e.preventDefault(); if(d && (k === 'KeyE' || k === 'Enter')) interact(); } };
     window.addEventListener('keydown', e => onKey(e, true)); window.addEventListener('keyup', e => { keys[e.code] = false; onKey(e, false); });
     window.addEventListener('blur', () => { for(const k in keys) keys[k] = false; });
     cv.addEventListener('click', () => { if(!S.running || uiOpen() || touch.on) return; try{ cv.requestPointerLock(); }catch(e){} });
@@ -604,7 +625,7 @@
     cv.addEventListener('mouseleave', () => { mouse.in = false; });
     cv.addEventListener('wheel', e => { if(!dv) return; e.preventDefault(); if(!dv.car) dv.thr = clamp(dv.thr - e.deltaY * 0.0007, 0, 1); }, { passive: false });
     window.addEventListener('blur', () => { mouse.l = mouse.rb = false; tb.gas = tb.brake = tb.hand = false; });
-    [['#rwTG', 'gas'], ['#rwTB', 'brake'], ['#rwTH', 'hand']].forEach(([sel, key]) => { const b = $(sel), on = e => { e.preventDefault(); tb[key] = true; b.classList.add('on'); }, off = () => { tb[key] = false; b.classList.remove('on'); }; b.addEventListener('pointerdown', on); ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => b.addEventListener(ev, off)); });
+    [['#rwTG', 'gas'], ['#rwTB', 'brake'], ['#rwTH', 'hand'], ['#rwTN', 'nitro']].forEach(([sel, key]) => { const b = $(sel), on = e => { e.preventDefault(); tb[key] = true; b.classList.add('on'); }, off = () => { tb[key] = false; b.classList.remove('on'); }; b.addEventListener('pointerdown', on); ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => b.addEventListener(ev, off)); });
     $('#rwTV').addEventListener('pointerdown', e => { e.preventDefault(); if(dv) driveKey('KeyV', e); }); $('#rwTT').addEventListener('pointerdown', e => { e.preventDefault(); if(dv) driveKey('KeyT', e); });
     // touch: left = move stick, right = look
     const stick = $('#rwStick'), knob = stick.firstElementChild; touch.on = matchMedia('(pointer: coarse)').matches; rootEl.classList.toggle('touch', touch.on);
@@ -621,7 +642,7 @@
     function openDialog(n){
       S.dialog = n; if(locked()) document.exitPointerLock(); setPrompt(null); const d = $('#rwDlg');
       d.innerHTML = '<div class="n">' + esc(n.name) + '</div><div class="l">' + esc(n.line) + '</div>' + (n.opts || []).map((o, i) => '<button data-i="' + i + '">' + esc(o.label) + '</button>').join('') + '<button class="bye">' + ((n.opts || []).length ? 'Goodbye' : 'Wave goodbye') + '</button>'; d.classList.add('show');
-      d.querySelectorAll('button[data-i]').forEach(b => { b.onclick = () => { const o = n.opts[+b.dataset.i]; closeDialog(); if(o.act){ try{ crime.act(o.act); }catch(e){ toast('Not available right now.'); } return; } try{ OS.open(o.app, o.link || (o.tab ? { tab: o.tab } : undefined)); }catch(e){} }; });
+      d.querySelectorAll('button[data-i]').forEach(b => { b.onclick = () => { const o = n.opts[+b.dataset.i]; closeDialog(); if(o.act){ try{ if(/^job:/.test(o.act)) jobs.act(o.act); else crime.act(o.act); }catch(e){ toast('Not available right now.'); } return; } try{ OS.open(o.app, o.link || (o.tab ? { tab: o.tab } : undefined)); }catch(e){} }; });
       d.querySelector('.bye').onclick = () => { closeDialog(); if(!touch.on){ try{ cv.requestPointerLock(); }catch(e){} } };
     }
     function closeDialog(){ S.dialog = null; const d = rootEl && rootEl.querySelector('#rwDlg'); if(d) d.classList.remove('show'); }
@@ -643,20 +664,26 @@
     }
 
     /* ---------------- per-frame update ---------------- */
+    /* ---- bunny hop (Touch Grass): hold Shift + Space while moving and every landing adds +cfg.bhGain m/s of run speed — there is no speed limit (only a numeric safety stop at cfg.bhMax so physics can never overflow).
+     * Stop hopping (release Space or Shift, stop moving, or touch water) and the momentum is gone the moment you land. Outdoors only (not in rooms / interiors). */
+    let bh = 0, bhHops = 0;
     function update(dt, t){
-      crime.update(dt, t);
+      crime.update(dt, t); if(!S.room) jobs.update(dt);
       cooldown = Math.max(0, cooldown - dt); if(locked() && uiOpen()) document.exitPointerLock(); const busy = uiOpen() || S.loading; let ix = 0, iz = 0, run = false;
       if(dv){ driveUpdate(dt, t, busy); return; }
       if(!busy){ ix = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0); iz = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0); run = !!(keys.ShiftLeft || keys.ShiftRight) || touch.run; if(touch.on){ ix += touch.mx; iz += touch.mz; } const l = Math.hypot(ix, iz); if(l > 1){ ix /= l; iz /= l; } if(keys.ArrowLeft && keys.ShiftLeft){ } }
       if(!busy && (keys.ArrowLeft || keys.ArrowRight) && false) P.yaw += 0;
-      const sp = (run ? cfg.run : cfg.walk) * (S.cell ? 0.8 : 1), fx = Math.sin(P.yaw), fz = -Math.cos(P.yaw), rx = Math.cos(P.yaw), rz = Math.sin(P.yaw), tvx = (rx * ix - fx * iz) * sp, tvz = (rz * ix - fz * iz) * sp, a = Math.min(1, dt * (Math.hypot(tvx, tvz) > 0.1 ? 11 : 9));
+      const sp = (run ? cfg.run + bh : cfg.walk) * (S.cell ? 0.8 : 1), fx = Math.sin(P.yaw), fz = -Math.cos(P.yaw), rx = Math.cos(P.yaw), rz = Math.sin(P.yaw), tvx = (rx * ix - fx * iz) * sp, tvz = (rz * ix - fz * iz) * sp, a = Math.min(1, dt * (Math.hypot(tvx, tvz) > 0.1 ? 11 : 9));
       P.vx += (tvx - P.vx) * a; P.vz += (tvz - P.vz) * a;
       if(!S.room && !S.cell){                                                                  // hills: climbing slows you down, and sheer faces (slope > ~50°) cannot be climbed at all
         const gx = (T.height(P.x + 1.2, P.z) - T.height(P.x - 1.2, P.z)) / 2.4, gz = (T.height(P.x, P.z + 1.2) - T.height(P.x, P.z - 1.2)) / 2.4, gl = Math.hypot(gx, gz), sp2 = Math.hypot(P.vx, P.vz);
         if(gl > 0.3 && sp2 > 0.1){ const up = (P.vx * gx + P.vz * gz) / (gl * sp2); if(up > 0){ const k = 1 - 0.55 * Math.min(1, (gl - 0.3) / 0.7) * up; P.vx *= k; P.vz *= k; if(gl > 1.2){ const cut = (P.vx * gx + P.vz * gz) / gl; P.vx -= gx / gl * cut; P.vz -= gz / gl * cut; } } } }
       const jump = (keys.Space || touch.jump) && !busy ? cfg.jump : 0; touch.jump = false;
       const px0 = P.x, pz0 = P.z;
-      Phys.step(P, dt, { sets: collSets(), disabled: cells.disabled(), ground: S.room ? (() => S.room.gy) : T.height, grav: cfg.grav, jump });
+      const hopping = !!(keys.Space && run && !busy && (ix || iz) && !S.room && !S.cell), wasG = P.grounded, env = { sets: collSets(), disabled: cells.disabled(), ground: S.room ? (() => S.room.gy) : T.height, grav: cfg.grav, jump };
+      let landed = false; { const n = Math.min(80, Math.max(1, Math.ceil(Math.hypot(P.vx, P.vz) * dt / 0.35))); let g = wasG; for(let k = 0; k < n; k++){ Phys.step(P, dt / n, env); if(P.grounded && !g) landed = true; g = P.grounded; } }      // sub-steps: at bunny-hop speeds one frame can span metres, so walls are still hit instead of tunnelled through
+      if(landed && hopping){ bh = Math.min(cfg.bhMax || 2000, bh + (cfg.bhGain || 0.9)); bhHops++; } else if(P.grounded && !hopping){ bh = 0; bhHops = 0; }
+      if(!S.room && T.isWater(P.x, P.z)){ bh = 0; bhHops = 0; }
       if(!S.room){ if(T.isWater(P.x, P.z)){ if(!T.isWater(px0, pz0)){ P.x = px0; P.z = pz0; } else { /* teleported / spawned into the sea: walk to the nearest shore */ for(let r = 6; r < 400; r += 6){ let hit = false; for(let a = 0; a < 24 && !hit; a++){ const x = P.x + Math.cos(a / 24 * TAU) * r, z = P.z + Math.sin(a / 24 * TAU) * r; if(!T.isWater(x, z)){ P.x = x; P.z = z; hit = true; } } if(hit) break; } } P.vx = P.vz = 0; } }
       if(S.room && !S.busy){ const r = S.room.door; if((P.x - r.x) * r.nx + (P.z - r.z) * r.nz > -1.5) exitRoom(); }
       const dy = P.y - P.cy; P.cy = Math.abs(dy) > 1.2 ? P.y : P.cy + dy * Math.min(1, dt * 16);   // stairs and kerbs glide instead of snapping
@@ -708,7 +735,8 @@
     const propRange = () => [Math.round(Q.o.props * 0.72), Q.o.props];
     function render(dt, t){
       const dpr = Math.min(window.devicePixelRatio || 1, Q.o.dpr) * S.scale; gfx.resize(cv.clientWidth, cv.clientHeight, dpr);
-      if(!env || t - envAt > 250){ envAt = t; grade = K.skin && K.skin(); env = RW.Env.state(OS.now() + (RW.timeShift || 0), grade && grade.three); S.env = env; }
+      if(!baseEnv || t - envAt > 250){ envAt = t; grade = K.skin && K.skin(); baseEnv = RW.Env.state(OS.now() + (RW.timeShift || 0), grade && grade.three); if(!RW.Weather) { env = baseEnv; S.env = env; } }
+      if(RW.Weather && (!env || t - wxAt > 70)){ wxAt = t; wx = wxOn() ? RW.Weather.at(OS.now() + (RW.timeShift || 0)) : null; env = RW.Weather.apply(baseEnv, wx); S.env = env; }   // weather: the clock's sky, graded (overcast, fog, lightning); recomputed ~14×/s
       st.update(S.room ? S.room.sx : P.x, S.room ? S.room.sz : P.z); st.upload(2); st.step(dt);
       if(t - sunTick > 2000){ sunTick = t; const n2 = nh(); if(n2 !== S.nh){ S.nh = n2; S.nd = G.districtCount(n2); L.setup(n2); T.setup(L.radius()); st.setNH(n2); } if(S.nh){ rebuildDyn(); rebuildVehicles(); } }
       if(t - botsAt > 90000){ botsAt = t; loadBots(); } stepNPCs(t, dt);
@@ -718,10 +746,11 @@
       if(gfx.shadowOn && !S.room && !S.cell){                       // ULTRA: sun shadows — the same buffers drawn once from the sun into a depth map
         const R = dv ? 110 : 80, f = gfx.V.f, fx = cam.pos[0] + f[0] * R * 0.45, fz = cam.pos[2] + f[2] * R * 0.45;
         if(gfx.beginShadow([fx, T.height(fx, fz) + 1, fz], R)){ gfx.startWorld(); st.draw(P.x, P.z, cfg.far); if(dyn.plots) gfx.draw(dyn.plots, 1, 1); st.drawProps(...propRange()); drawActorsAll(); gfx.endShadow(); } }
-      if(!S.room){ gfx.sky(e.cloud); gfx.startWorld(); if(!ocean) ocean = makeOcean(); gfx.draw(ocean, 1, 1); S.drawn = st.draw(P.x, P.z, cfg.far); if(dyn.plots) gfx.draw(dyn.plots, 1, 1); if(dyn.marks) gfx.draw(dyn.marks, 1, 1);
+      if(!S.room){ gfx.sky(e.cloud); gfx.startWorld(); if(!ocean) ocean = makeOcean(); gfx.draw(ocean, 1, 1); S.drawn = st.draw(P.x, P.z, cfg.far); if(dyn.plots) gfx.draw(dyn.plots, 1, 1); if(dyn.marks) gfx.draw(dyn.marks, 1, 1); syncExtras(); if(blkMesh) gfx.draw(blkMesh, 1, 1); if(jobMesh) gfx.draw(jobMesh, 1, 1);
         S.props = st.drawProps(...propRange()); }                      // trees, lamps, benches: one instanced call per kind
       if(cells.cells.size){ gfx.env = RW.Env.INDOOR; gfx.startWorld(); cells.draw(); gfx.env = e; if(S.cell){ scr.tick(P.x, P.z, t); scr.draw(); } }   // insides: only loaded ones, indoor light
       drawActorsAll();
+      if(wx && !S.room && !S.cell && gfx.rain){ const rf = RW.Weather.rainFx(wx, e.night); if(rf) gfx.rain(rf, e.night); }
       if(fx){ fx.step(dt, T.height, cam.pos);
         if(fx.count() && !S.room){ const r = fx.fill(fxA, fxD), sc = cv.height / (2 * Math.tan(cam.fov / 2)); gfx.fx(fxA, r.na, false, sc, 1 - 0.65 * (e.night || 0)); gfx.fx(fxD, r.nd, true, sc, 1); }
         if(flashEl){ const o = Math.round(Math.min(0.85, fx.flash * 0.85) * 100) / 100; if(o !== flashO){ flashO = o; flashEl.style.opacity = o; } } }
@@ -763,6 +792,7 @@
     /* vehicles: public read-only view + the door to the driving controller (startDrive / endDrive) */
     const vehicles = { list: () => V.list.slice(), mine: () => V.list.filter(q => q.slot), canDrive: () => VH.canDrive(), enter: slot => { const q = V.list.find(x => x.slot === slot); return !!(q && VH.canDrive() && startDrive(q)); }, exit: () => { if(dv) endDrive(); return !dv; }, _drive: q => startDrive(q),   /* _drive = test hook (tests/e2e-drive.test.js drives the showcase plane, which nobody can afford with the $100k grant) */ driving: () => dv ? { kind: dv.kind, id: dv.m.id, slot: dv.q.slot, engine: dv.engine !== false, speed: dv.s.speed, x: dv.s.x, z: dv.s.z, yaw: dv.s.yaw, alt: dv.s.alt || 0, onGround: dv.kind === 'car' ? true : dv.s.onGround } : null,
       at: id => { const p = L.poi(id); return !!(S.running && p && Math.hypot(p.x - P.x, p.z - P.z) < 48); } };
-    return { _V: () => V, _exitRoom: () => exitRoom(), _room: (kind, ctx) => enterRoom({ x: P.x, z: P.z, nx: 0, nz: 1, y: 0 }, { key: 't-' + kind, kind, ctx: ctx || {} }), enter, exit, phone, vehicles, active: () => S.running, inPhone: () => S.phone, teleport, travelTo, hold, openMap, drive: slot => { const q = V.list.find(x => x.slot === slot); return q ? startDrive(q) : false; }, driveState: () => dv ? { kind: dv.kind, id: dv.m.id, engine: dv.engine !== false, stolen: !!dv.q.stolen, x: dv.s.x, z: dv.s.z, y: dv.s.y, speed: dv.s.speed, onGround: dv.s.onGround, crashed: dv.s.crashed, throttle: dv.s.throttle, yaw: dv.s.yaw, wreck: !!dv.wreck, dmg: dv.dmg || 0 } : null, driveSet: o => { if(dv) Object.assign(dv.s, o); }, unstuck, cycleQuality, quality: () => ({ level: Q.level, auto: Q.auto, shadows: !!(gfx && gfx.shadowOn), tier: QN[Q.level] }), state: () => ({ x: P.x, y: P.y, z: P.z, yaw: P.yaw, mode: S.mode, fps: S.fps, scale: S.scale, radius: st && st.radius, chunks: st && st.chunks.size, calls: gfx && gfx.calls, tris: gfx && Math.round(gfx.tris), built: st && st.built, bots: botList.length, others: net ? net.others.size : 0, loading: S.loading, drawn: S.drawn, props: S.props, inside: S.cell ? S.cell.name : null, cells: cells ? cells.cells.size : 0, nh: S.nh }), _P: P, _S: S, _fx: () => fx, _bots: () => botList, _net: () => net, _traffic: () => ({ bodies: npcBodies.length, fixed: fixedBodies.length }), _dv: () => dv, _st: () => st, _cells: () => cells };
+    RW.walkState = () => ({ x: P.x, z: P.z, y: P.y, speed: Math.hypot(P.vx, P.vz), bh, hops: bhHops, grounded: !!P.grounded, inRoom: !!S.room });   // read-only: the Touch Grass bunny-hop momentum (m/s), used by tests/e2e-bhop.test.js
+    return { walkState: () => ({ x: P.x, z: P.z, y: P.y, speed: Math.hypot(P.vx, P.vz), bh, hops: bhHops, grounded: !!P.grounded, inRoom: !!S.room }), _V: () => V, _exitRoom: () => exitRoom(), _room: (kind, ctx) => enterRoom({ x: P.x, z: P.z, nx: 0, nz: 1, y: 0 }, { key: 't-' + kind, kind, ctx: ctx || {} }), enter, exit, phone, vehicles, active: () => S.running, inPhone: () => S.phone, teleport, travelTo, hold, openMap, drive: slot => { const q = V.list.find(x => x.slot === slot); return q ? startDrive(q) : false; }, driveState: () => dv ? { kind: dv.kind, id: dv.m.id, engine: dv.engine !== false, stolen: !!dv.q.stolen, x: dv.s.x, z: dv.s.z, y: dv.s.y, speed: dv.s.speed, u: dv.s.u, nitro: dv.s.nitro, boosting: dv.s.boosting, tyre: dv.s.tyre, onGround: dv.s.onGround, crashed: dv.s.crashed, throttle: dv.s.throttle, yaw: dv.s.yaw, wreck: !!dv.wreck, dmg: dv.dmg || 0 } : null, driveSet: o => { if(dv) Object.assign(dv.s, o); }, unstuck, cycleQuality, quality: () => ({ level: Q.level, auto: Q.auto, shadows: !!(gfx && gfx.shadowOn), tier: QN[Q.level] }), state: () => ({ x: P.x, y: P.y, z: P.z, yaw: P.yaw, mode: S.mode, fps: S.fps, scale: S.scale, radius: st && st.radius, chunks: st && st.chunks.size, calls: gfx && gfx.calls, tris: gfx && Math.round(gfx.tris), built: st && st.built, bots: botList.length, others: net ? net.others.size : 0, loading: S.loading, drawn: S.drawn, props: S.props, inside: S.cell ? S.cell.name : null, cells: cells ? cells.cells.size : 0, nh: S.nh }), _P: P, _S: S, _fx: () => fx, _bots: () => botList, _net: () => net, _traffic: () => ({ bodies: npcBodies.length, fixed: fixedBodies.length }), _dv: () => dv, _st: () => st, _cells: () => cells };
   };
 })(typeof self !== 'undefined' ? self : this);

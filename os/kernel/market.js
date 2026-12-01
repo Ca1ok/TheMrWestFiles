@@ -137,13 +137,13 @@
   mk.sell = function(lotId){
     if(!mk.ready) return { ok: false, msg: 'Syncing the market — try again in a moment.' };
     const i = K.S.lots.findIndex(l => l.id === lotId); if(i < 0) return { ok: false, msg: 'No such position.' };
-    const l = K.S.lots[i], gross = K.round2(l.q * price); K.S.lots.splice(i, 1); const proceeds = K.earn(gross, 'Sold $WEST'); K.touch('lots'); K.emit('stock');    // what reaches you is net of the treasury's tax
+    const l = K.S.lots[i], gross = K.round2(l.q * price); if(gross > K.payRoom()){ K.limitNote(); return { ok: false, msg: 'Earning limit: the market can only pay you $' + K.payRoom().toLocaleString() + ' right now — your position was kept.' }; } K.S.lots.splice(i, 1); const proceeds = K.earn(gross, 'Sold $WEST'); K.touch('lots'); K.emit('stock');    // what reaches you is net of the treasury's tax
     return { ok: true, msg: 'Sold for $' + proceeds.toFixed(2) + ' after $' + K.round2(gross - proceeds).toFixed(2) + ' tax', proceeds, tax: K.round2(gross - proceeds), profit: K.round2(proceeds - l.q * l.p) };
   };
   mk.sellQty = function(q){
     if(!mk.ready) return { ok: false, msg: 'Syncing the market — try again in a moment.' };
     q = r4(q); const total = K.S.lots.reduce((t, l) => t + l.q, 0); if(!(q > 0) || !isFinite(q)) return { ok: false, msg: 'Enter a quantity.' }; if(!(total > 0)) return { ok: false, msg: 'You have no shares.' };
-    if(q > total - 0.00005) q = total; let left = q, proceeds = 0, profit = 0;
+    if(q > total - 0.00005) q = total; { const room = K.payRoom(); if(q * price > room){ q = r4(Math.floor(room / price * 1e4) / 1e4); if(!(q > 0)){ K.limitNote(); return { ok: false, msg: 'Earning limit: the market can only pay you $' + room.toLocaleString() + ' right now — nothing was sold.' }; } } } let left = q, proceeds = 0, profit = 0;
     K.S.lots.slice().sort((x, y) => x.t - y.t).forEach(l => { if(left <= 0) return; const take = Math.min(l.q, left); proceeds += take * price; profit += take * (price - l.p); left = r4(left - take); if(take >= l.q - 0.00005) K.S.lots.splice(K.S.lots.indexOf(K.S.lots.find(x => x.id === l.id)), 1); else K.S.lots.find(x => x.id === l.id).q = r4(l.q - take); });
     const gross = K.round2(proceeds); proceeds = gross > 0 ? K.earn(gross, 'Sold $WEST') : 0; profit -= (gross - proceeds); K.touch('lots'); K.emit('stock');
     return { ok: true, msg: 'Sold ' + q + ' $WEST for $' + proceeds.toFixed(2) + ' after tax', proceeds, tax: K.round2(gross - proceeds), profit: K.round2(profit) };

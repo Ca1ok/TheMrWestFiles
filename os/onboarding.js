@@ -16,7 +16,7 @@
 #onb .opt{display:flex;gap:12px;align-items:center;background:var(--card,#1d1711);border-radius:14px;padding:11px 13px;margin:8px 0} #onb .opt .sw{width:40px;height:40px;border-radius:11px;flex:none} #onb .opt .t{flex:1;min-width:0} #onb .opt b{display:block} #onb .opt small{color:var(--label2,#c9bda8);font-size:12.5px} #onb .opt .pr{text-align:right;font-weight:800;white-space:nowrap}`;
   function build(){ if(!document.getElementById('onb-css')){ const s = document.createElement('style'); s.id = 'onb-css'; s.textContent = css; document.head.appendChild(s); } el = document.createElement('div'); el.id = 'onb'; document.body.appendChild(el); }
   K.on('session', w => { if(w === 'reset') close(); });
-  function close(){ if(el){ el.remove(); el = null; } }
+  function close(){ if(el){ el.remove(); el = null; } gate = null; }
   const dots = n => '<div class="dots">' + [1, 2, 3, 4].map(i => '<i class="' + (i <= n ? 'on' : '') + '"></i>').join('') + '</div>';
   function homeList(){
     const H = OS.homes, w = H.world(), cfg = H.cfg(), cash = K.S.cash, out = [];
@@ -75,5 +75,28 @@
   }
   K.on('ready', () => setTimeout(check, 800)); K.on('home', () => { if(el && step === 2 && OS.homes.home()){ step = 3; render(); } else setTimeout(check, 300); });
   K.on('world', () => { if(el && step === 2 && !busy) render(); });
-  setInterval(check, 30000);
+  K.on('loaded', () => setTimeout(check, 400)); K.on('eco', () => setTimeout(check, 400));
+  setInterval(check, 5000);                                                    // a local check only (no network) — a missed event can never leave a new player without the onboarding
+
+  /* ---- after an economy reset every player is signed out and has to sign in again (see cloud.js forceResign / epochGate): ask them to, right here ---- */
+  const RESIGN = 'westos_resign'; let gate = null;                              // gate = 'signin' | 'fail' while one of the two cards below is showing
+  const shell = (title, body, btns) => { if(!document.getElementById('onb-css')) build(); if(!el){ el = document.createElement('div'); el.id = 'onb'; document.body.appendChild(el); } const c = el.querySelector('.card') || el.appendChild(Object.assign(document.createElement('div'), { className: 'card' })); c.innerHTML = '<h1>' + title + '</h1>' + body + '<div class="err" id="onb-err"></div><div class="row">' + btns + '</div>'; return c; };
+  function signInCard(){
+    let why = ''; try{ why = localStorage.getItem(RESIGN) || ''; }catch(e){} if(!why || OS.auth.signedIn()) return; if(el && gate !== 'signin') return; gate = 'signin';
+    const c = shell('Sign in again', '<p>' + esc(why) + '</p><p>Everyone starts the new economy together — sign in and you’ll go through the welcome setup (name, welcome grant, home).</p>', '<button class="b" id="onb-g">Sign in with Google</button><button class="b g" id="onb-o">Email / other options</button>');
+    const err = m => { const e = c.querySelector('#onb-err'); if(e) e.textContent = m; };
+    c.querySelector('#onb-g').onclick = async () => { err(''); try{ await OS.auth.google(); }catch(e){ err((e && e.message) || 'Sign-in failed — try again.'); } };
+    c.querySelector('#onb-o').onclick = () => { OS.open('Settings'); };
+  }
+  function failCard(e){
+    if(!OS.auth.signedIn()) return; if(el && gate !== 'fail') return; gate = 'fail';
+    const c = shell('We couldn’t set up your account', '<p>Your account didn’t finish loading' + (e && e.code ? ' (<b>' + esc(e.code) + '</b>)' : '') + ', so nothing can be saved yet. Reloading usually fixes it; if it keeps happening, tell the admin the code above.</p>', '<button class="b" id="onb-r">Reload</button><button class="b g" id="onb-so">Sign out</button>');
+    c.querySelector('#onb-r').onclick = () => location.reload(); c.querySelector('#onb-so').onclick = () => { OS.auth.signOut().catch(() => {}).then(() => location.reload()); };
+  }
+  K.on('auth', () => {
+    if(OS.auth.signedIn()){ try{ localStorage.removeItem(RESIGN); }catch(e){} if(gate === 'signin'){ gate = null; close(); } setTimeout(check, 1200); }
+    else setTimeout(signInCard, 300);
+  });
+  K.on('loadfail', e => setTimeout(() => failCard(e), 400));
+  K.on('loaded', () => { if(gate === 'fail'){ gate = null; close(); } });
 });

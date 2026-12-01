@@ -245,6 +245,15 @@ const COMPOUND_LOOKUP = [
   { comp:{C:6,H:12,O:6}, name:'Glucose', formula:'C6H12O6', category:'organic', charge:0, desc:'The simple sugar your body actually burns for energy.' },
   { comp:{C:12,H:22,O:11}, name:'Sucrose', formula:'C12H22O11', common:'Table sugar', category:'organic', charge:0, desc:'Ordinary table sugar — a glucose and fructose bonded together.' },
   { comp:{C:1,O:1,N:2,H:4}, name:'Urea', formula:'CO(NH2)2', category:'organic', charge:0, desc:'The main nitrogen-containing waste product in urine; also a common fertilizer.' },
+  // ---- deeper inorganic chemistry (mixed acids, aqua regia, oxidising acids, amphoteric metals) ----
+  { comp:{N:1,O:6,H:1,S:1}, name:'Nitronium Hydrogen Sulfate', formula:'NO2HSO4', category:'salt', charge:0, ions:'NO2+ and HSO4-', desc:'Formed when nitric acid is dehydrated by sulfuric acid: the NO₂⁺ nitronium ion is a ferocious electrophile and oxidant — the active species of a nitrating (mixed) acid.' },
+  { comp:{N:1,O:1,Cl:1}, name:'Nitrosyl Chloride', formula:'NOCl', category:'compound', charge:0, desc:'An orange-red toxic gas that forms in aqua regia, alongside chlorine; together they are what dissolve gold.' },
+  { comp:{H:1,Au:1,Cl:4}, name:'Chloroauric Acid', formula:'HAuCl4', category:'acid', charge:0, ions:'H+ and AuCl4-', desc:'Gold dissolved in aqua regia: the golden-yellow tetrachloroaurate ion is the starting point for gold refining and gold nanoparticles.' },
+  { comp:{H:2,Pt:1,Cl:6}, name:'Chloroplatinic Acid', formula:'H2PtCl6', category:'acid', charge:0, ions:'2H+ and PtCl6 2-', desc:'Platinum dissolved in hot aqua regia; the orange-red hexachloroplatinate is the standard platinum salt for catalysts and refining.' },
+  { comp:{H:2,S:2,O:7}, name:'Disulfuric Acid (Oleum)', formula:'H2S2O7', category:'acid', charge:0, ions:'2H+ and S2O7 2-', desc:'Fuming sulfuric acid: SO₃ dissolved in H₂SO₄. A far stronger dehydrating agent than the plain acid, used to make nitrating mixtures.' },
+  { comp:{H:2,S:1,O:5}, name:'Peroxymonosulfuric Acid (Caro’s acid)', formula:'H2SO5', category:'acid', charge:0, ions:'2H+ and SO5 2-', desc:'The active ingredient of piranha solution (H₂SO₄ + H₂O₂): it strips organic matter from glass and silicon. Violently reactive.' },
+  { comp:{Na:1,Al:1,O:4,H:4}, name:'Sodium Tetrahydroxoaluminate', formula:'NaAl(OH)4', category:'salt', charge:0, ions:'Na+ and Al(OH)4-', desc:'Aluminium is amphoteric: it dissolves in strong base as the aluminate complex ion (the Bayer process for aluminium ore).' },
+  { comp:{Na:2,Zn:1,O:4,H:4}, name:'Sodium Tetrahydroxozincate', formula:'Na2Zn(OH)4', category:'salt', charge:0, ions:'2Na+ and Zn(OH)4 2-', desc:'Zinc is amphoteric too: it dissolves in strong base as the zincate complex ion, releasing hydrogen.' },
 ];
 const CATEGORY_LOOKUP_LABELS = {
   oxide:'Oxide', acid:'Acid', base:'Base', salt:'Salt', organic:'Organic compound',

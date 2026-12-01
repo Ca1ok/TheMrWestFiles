@@ -13,11 +13,12 @@
   const SUPPLY = 1e16;                                                  // $100,000,000,000,000 in cents
   const SEED = { pool: 8.3e15, arcade: 2.5e13, bank: 2e14, gov: 1.475e15, city: 0 };   // $83T market reserve · $250B casino bankroll · $2T lending capital · $14.75T treasury (pays public jobs) · city starts empty. Sums to exactly SUPPLY; every seed stays below 2^53 so the audit's derived balances stay exact
   const MAXACCT = 9e15;                                                 // a single balance must stay a safe integer (JS/Firebase numbers are exact to 9.007e15)
-  const PLAYER_CAP = 5e15;                                              // no player or bot may hold more than $50 trillion (the wealth tax keeps real balances far below this)
+  const PLAYER_CAP = 9e15;                                              // no player or bot may hold more than $50 trillion (the wealth tax keeps real balances far below this)
   const DEFAULTS = {
     taxBp: 400,               // 4% universal tax on every flow between a player and the market pool / casino (gov takes it)
     startGrant: 10000000,     // $100,000 welcome grant (paid by the pool)
     ogExtra: 5000000,         // +$50,000 for OG players
+    ogItems: 30000000,        // +$300,000 of extra earning allowance for OG players only, so the free 10 mol gold + 10 mol silver (≈ $264k) can actually be sold
     botGrant: 10000000,       // every bot is born with $100,000 from the pool
     dutyBp: 200,              // 2% stamp duty on every house sale (gov)
     sellBp: 9000,             // the city buys a house back at 90% of its value
@@ -26,7 +27,7 @@
     propTaxBpDay: 3,          // property tax = 0.03% of value per day
     wealthFree: 25000000,     // cash above $250,000 is taxed daily, in marginal brackets (see wealthTax): [multiple of wealthFree, daily rate in basis points]
     wealthBrackets: [[1, 50], [10, 150], [100, 400], [1000, 800], [10000, 1500], [100000, 2500], [1000000, 4000]],
-    maxAcct: 5e15,            // a single player's cash is capped at $50T
+    maxAcct: 9e15,            // a single player's cash is capped at $90T (9e15 cents is the largest exact integer)
     earnPerDay: 10000000,     // THE BROWSER-EDIT LIMIT: net money a player may ever draw from the market pool is capped at (grant + $100,000 × days since the account was created)
     earnSlack: 100000,        // + $1,000 of slack
     licFee: 5000000,          // a building licence from the council costs $50,000 and lasts licDays
@@ -65,7 +66,7 @@
     return Math.floor(tax);
   }
   /* how much more the pool may pay this account, ever (the rules enforce this; the client clamps to it so a legitimate save is never refused) */
-  const allowance = (cfg, c0, now) => cfg.startGrant + cfg.ogExtra + cfg.earnSlack + cfg.earnPerDay * Math.max(0, now - c0) / 86400000;
+  const allowance = (cfg, c0, now, og) => cfg.startGrant + cfg.ogExtra + cfg.earnSlack + (og ? (cfg.ogItems == null ? 30000000 : cfg.ogItems) : 0) + cfg.earnPerDay * Math.max(0, now - c0) / 86400000;
   const toCents = d => Math.round(d * 100), toDollars = c => c / 100;
 
   /* audit: add everything up. `db` = { eco:{acct, inbox, dead}, ... }. Returns the derived system balances and whether supply is intact. */
@@ -106,6 +107,16 @@
     return true;
   }
 
+  /* admin: set one player's cash to an exact amount. The difference is taken from / paid back to the MARKET POOL in the same move (sysMove), so the audit stays exactly balanced:
+   * raising someone's cash draws it from the pool (refused if the pool cannot cover it), lowering it returns the difference to the pool. Never creates or destroys money. */
+  function adminSetCash(db, id, target){
+    const a = db.eco && db.eco.acct && db.eco.acct[id]; if(!a) return { ok: false, why: 'That player has no WestEconomy account yet.' };
+    if(!isInt(target) || target < 0) return { ok: false, why: 'Enter a whole number of cents ≥ 0.' }; const cfg = cfgOf(db); if(target > cfg.maxAcct) return { ok: false, why: 'Above the per-player cap.' };
+    a.sys = Object.assign({ pool: 0, arcade: 0, bank: 0, gov: 0, city: 0 }, a.sys); const delta = target - (a.b || 0); if(delta === 0) return { ok: true, delta: 0, pool: audit(db).sys.pool };
+    if(delta > 0){ const pool = audit(db).sys.pool; if(delta > pool) return { ok: false, why: 'The market pool only holds $' + (pool / 100).toLocaleString() + ' — it cannot pay out $' + (delta / 100).toLocaleString() + '.', pool }; }
+    if(!sysMove(db, id, 'pool', -delta)) return { ok: false, why: 'Could not move the money.' }; return { ok: true, delta, pool: audit(db).sys.pool };
+  }
+
   /* repair: bring a ledger that is ALREADY out of balance (by an old admin reset that deleted accounts/inboxes, a hand edit in the console, …) back to exact balance
    * without touching anybody's cash. Three steps, each only when needed, and the leak always ends up in (or is taken from) the market pool:
    *   1. an account whose b + Σsys + s − r ≠ 0 gets its sys.pool corrected by the difference (its cash b is never changed);
@@ -126,5 +137,5 @@
     log.audit = audit(db); return log;
   }
 
-  return { SYS, SUPPLY, SEED, MAXACCT, PLAYER_CAP, wealthTax, allowance, DEFAULTS, cfgOf, newAcct, sysSum, invariant, isInt, taxOnGross, splitInclusive, duty, sellPrice, owedFor, toCents, toDollars, audit, acctOf, sysMove, send, claimAll, retire, repair };
+  return { adminSetCash, SYS, SUPPLY, SEED, MAXACCT, PLAYER_CAP, wealthTax, allowance, DEFAULTS, cfgOf, newAcct, sysSum, invariant, isInt, taxOnGross, splitInclusive, duty, sellPrice, owedFor, toCents, toDollars, audit, acctOf, sysMove, send, claimAll, retire, repair };
 });

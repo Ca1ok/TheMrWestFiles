@@ -17,7 +17,7 @@ function node(tree, p){
     val: () => { const v = get(); return v === undefined ? null : v; },
     exists: () => { const v = get(); return v !== undefined && v !== null; },
     hasChildren: ks => { const v = get(); return v != null && typeof v === 'object' && (!ks || ks.every(k => v[k] !== undefined)); },
-    child: c => node(tree, p.concat(String(c).split('/').filter(Boolean))),
+    child: c => { if(/(^|\/)\/|\/\/|\/$/.test(String(c)) || String(c) === '') throw new Error('invalid path ' + c); return node(tree, p.concat(String(c).split('/').filter(Boolean))); },   // like Firebase: an empty segment ('a//b') is an error, which makes the rule false
     parent: () => { if(!p.length) throw new Error('parent of root'); return node(tree, p.slice(0, -1)); },
     isNumber: () => typeof get() === 'number', isString: () => typeof get() === 'string', isBoolean: () => typeof get() === 'boolean'
   };

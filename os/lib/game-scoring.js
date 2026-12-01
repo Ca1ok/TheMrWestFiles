@@ -9,7 +9,7 @@
  *   par = points at which the game pays what its old top tier paid · min = points needed to earn anything · max = hard ceiling on points
  * To tune a game edit its row; to retune the whole curve edit CURVE. `luck` games (no skill) have no points and no leaderboard. */
 (function(root){
-  const CURVE = { A: 0.8, K: 2.3 };   // A raised 0.5 → 0.8 (+60%): a par run now pays ≈ 8 (see AGENTS.md §6e)
+  const CURVE = { A: 2.4, K: 2.3 };   // A raised 0.5 → 0.8 (+60%): a par run now pays ≈ 8 (see AGENTS.md §6e)
   const TABLE = {
     titration:      { par: 800,  min: 300, max: 1000,  unit: 'pts', how: 'Stop closer to the endpoint' },
     balance:        { par: 800,  min: 1,   max: 1000,  unit: 'pts', how: 'Balance it faster' },
@@ -27,7 +27,7 @@
     flappyElectron: { par: 1000, min: 250, max: 6000,  unit: 'pts', how: '50 points per gate' },
     electronRun:    { par: 1000, min: 250, max: 6000,  unit: 'pts', how: 'Distance + 50 per photon' }
   };
-  const DEFAULT_MAX_BASE = 120;
+  const DEFAULT_MAX_BASE = 360;
 
   const has = id => Object.prototype.hasOwnProperty.call(TABLE, id);
   const clampPoints = (id, raw) => { if(!has(id)) return 0; raw = Math.round(+raw); if(!isFinite(raw) || raw < 0) return 0; return Math.min(TABLE[id].max, raw); };

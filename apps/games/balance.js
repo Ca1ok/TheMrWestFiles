@@ -12,13 +12,13 @@ Games.register({ id: "balance", play(content, api){
   let html = '<h3>Balance the Equation</h3><p class="cc-desc">Fill in the coefficients (whole numbers).</p><div style="font-size:1.1rem; line-height:2.2;">';
   parts.forEach((p, i) => {
     html += p;
-    if(i < eq.answer.length) html += `<input type="number" min="1" class="bal-input" data-i="${i}" style="width:44px; text-align:center;">`;
+    if(i < eq.answer.length) html += `<input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" autocomplete="off" class="bal-input" data-i="${i}" style="width:56px; padding:0 6px; text-align:center;">`;   // a plain numeric text box: the old 44px type=number box was mostly spinner arrows, so clicking it stepped the value to 1 and left no room to type
   });
   html += '</div><button class="nav-btn" id="balSubmit" style="margin-top:0.8rem;">Check</button><div id="balResult"></div>';
   content.innerHTML = html;
   document.getElementById('balSubmit').addEventListener('click', () => {
     const inputs = content.querySelectorAll('.bal-input');
-    const guess = Array.from(inputs).map(i => parseInt(i.value, 10));
+    inputs.forEach(i => { i.value = i.value.replace(/[^0-9]/g, ''); }); const guess = Array.from(inputs).map(i => parseInt(i.value, 10));
     const resultEl = document.getElementById('balResult');
     if(guess.every((v, i) => v === eq.answer[i])){ const t = api.elapsed(); api.score('balance', 400 + Math.round(600 * Math.max(0, Math.min(1, 1 - (t - 6) / 54))), resultEl, 'Balanced in ' + t.toFixed(1) + ' s!'); }          // 400 for a correct answer, up to 1000 for a fast one
     else api.lose(resultEl, `Correct coefficients were: ${eq.answer.join(', ')}.`);
