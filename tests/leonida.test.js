@@ -16,6 +16,10 @@ let ls = 0; for(let x = -1600; x <= 1600; x += 40) for(let z = -4400; z <= -2800
 assert(RG.label(450, 0).startsWith('Boomtown'), 'downtown is Boomtown: ' + RG.label(450, 0)); assert(/Mount Cinder/.test(RG.label(-1260, -3560)), 'the highest peak is in Mount Cinder National Park: ' + RG.label(-1260, -3560));
 const names = RG.list().map(r => r.n); assert(names.length >= 25 && names.every(n => !/Vice|Lummox|Leonard|Kelly|Mariana|Leonida/.test(n)), 'all region names are the western ones'); assert(new Set(RG.list().filter(r => r.k === 'county').map(r => r.n)).size === 5, 'five counties');
 RG.list().forEach(r => assert(isFinite(r.x + r.z) && r.r > 0, 'region ' + r.n));
+// 2b) towns, buildings and dirt trails
+{ const tw = T.towns(), lm = T.landmarks(), tr = T.trails(); assert(tw.length >= 10, 'towns ' + tw.length); const types = new Set(lm.map(m => m.type)); for(const k of ['saloon', 'barn', 'church', 'watertower', 'windmill', 'derrick', 'cabin']) assert(types.has(k), 'has ' + k);
+  lm.forEach(m => { assert(T.land(m.x, m.z) > 2 && T.slope(m.x, m.z) < 0.35, m.type + ' stands on dry ground at ' + Math.round(m.x) + ',' + Math.round(m.z)); assert(!(Math.abs(m.x - 450) < 1500 && Math.abs(m.z) < 560) || m.type === 'x', m.type + ' is not inside the downtown plateau'); });
+  assert(tr.length >= 15 && tr.every(r => r.length > 2 && r.every(p => T.land(p[0], p[1]) > 1)), 'trails are on land'); const km = tr.reduce((a, r) => a + r.length, 0) * 18 / 1000; assert(km > 8, 'trail network ' + km.toFixed(1) + ' km'); console.log('✓ ' + tw.length + ' towns, ' + lm.length + ' landmarks, ' + km.toFixed(1) + ' km of dirt trail'); }
 // 3) the city engine on this ground: the old test's own clearance + island checks
 const NH = 512; L.setup(NH); T.setup();
 for(const nh of [NH, 3000, 20000]){ L.setup(nh); let n = 0, bad = 0; for(let i = -40; i <= 40; i++) for(let j = -40; j <= 40; j++){ const r = L.roleOf(i, j); if(!r || r.role !== 'res') continue; n++;
