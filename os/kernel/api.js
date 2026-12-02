@@ -215,6 +215,9 @@
 
   /* ---------------- homes: WestMap's houses, rent, loans and the economy (os/kernel/ledger.js) ---------------- */
   const LG = K.ledger, WG = WorldGen;
+  /* the BETA map (admin sandbox, boot.js) must never move real money: every purchase/sale/rent/build is refused while it is on */
+  const NOBETA = { ok: false, msg: 'Switched off in the beta map: nothing is bought or sold there, so the live economy stays untouched.' };
+  const BL = fn => (...a) => K.betaWorld ? Promise.resolve(NOBETA) : fn(...a);
   const R = p => Promise.resolve(p).then(r => r && r.ok ? Object.assign({ ok: true }, r) : { ok: false, msg: (r && r.msg) || 'Not possible right now.' });
   const homes = {
     ready: () => !LG.guest && !LG.offline, offline: () => LG.offline, guest: () => LG.guest, needsOnboarding: () => LG.needsOnboarding(), homeless: () => LG.homeless(),
@@ -223,17 +226,17 @@
     watch: () => LG.watchWorld(), world: () => LG.world || {}, events: () => LG.events || {}, bots: () => LG.loadBots(), gen: WG, house: id => WG.house(+String(id).slice(1)),
     fresh: async id => (await K.cloud.db.ref('world/own/' + id).once('value')).val(),
     sellValue: v => LG.sellValue(v), duty: p => LG.dutyOf(p), rentDay: h => LG.rentDay(h), rentLeftMs: () => LG.rentLeftMs(), uid: () => K.cloud.user && K.cloud.user.uid,
-    buy: (id, live) => R(LG.buy(id, live)), sellToCity: id => R(LG.sellToCity(id)), setAsk: (id, d) => R(LG.setAsk(id, d)), setRent: (id, d) => R(LG.setRent(id, d)), evict: id => R(LG.evict(id)),
-    rent: (id, hrs) => R(LG.rent(id, hrs)), topUp: hrs => R(LG.topUp(hrs)), leave: () => R(LG.leave()), setHome: id => R(LG.setHome(id)), moveOut: () => R(LG.moveOut()), requestHousing: () => LG.requestHousing(),
-    pay: (to, d) => R(LG.send(to, d, 'pay', '')),
-    licence: () => ({ active: LG.licActive(), leftMs: LG.licLeftMs(), fee: LG.cfg.licFee / 100, days: LG.cfg.licDays, markup: LG.cfg.buildMarkupBp / 10000 }), buyLicence: () => R(LG.buyLicence()), build: t => R(LG.build(t)), buildTypes: () => LG.buildTypes(),
+    buy: BL((id, live) => R(LG.buy(id, live))), sellToCity: BL(id => R(LG.sellToCity(id))), setAsk: (id, d) => R(LG.setAsk(id, d)), setRent: (id, d) => R(LG.setRent(id, d)), evict: id => R(LG.evict(id)),
+    rent: BL((id, hrs) => R(LG.rent(id, hrs))), topUp: BL(hrs => R(LG.topUp(hrs))), leave: () => R(LG.leave()), setHome: id => R(LG.setHome(id)), moveOut: () => R(LG.moveOut()), requestHousing: () => LG.requestHousing(),
+    pay: BL((to, d) => R(LG.send(to, d, 'pay', ''))),
+    licence: () => ({ active: LG.licActive(), leftMs: LG.licLeftMs(), fee: LG.cfg.licFee / 100, days: LG.cfg.licDays, markup: LG.cfg.buildMarkupBp / 10000 }), buyLicence: BL(() => R(LG.buyLicence())), build: BL(t => R(LG.build(t))), buildTypes: () => LG.buildTypes(),
     orders: () => Object.keys(LG.orders || {}).sort().map(slot => Object.assign({ slot }, LG.orders[slot])),
     payFine: (d, why) => { d = Math.floor((+d || 0) * 100) / 100; if(!(d > 0)) return { ok: false }; return { ok: !!K.spendTo('gov', d, String(why || 'Fine').slice(0, 40)) }; },   // police fines: an ordinary ledger payment to the treasury (crime.js)
-    plot: kind => LG.hasPlot(kind), plotFee: kind => LG.plotFee(kind) / 100, buyPlot: kind => R(LG.buyPlot(kind)), gate: id => (C.isAdmin() && K.prefs.adminBypass === true) ? null : LG.gate(id),   // admin-only 'open without buying' switch (Settings → Administrator)
+    plot: kind => LG.hasPlot(kind), plotFee: kind => LG.plotFee(kind) / 100, buyPlot: BL(kind => R(LG.buyPlot(kind))), gate: id => (C.isAdmin() && K.prefs.adminBypass === true) ? null : LG.gate(id),   // admin-only 'open without buying' switch (Settings → Administrator)
     watchMap: on => LG.watchMap(!!on), plots: () => LG.plots || {}, locs: () => LG.locs || {}, allHomes: () => LG.homes || {},
     /* cars and planes (data/vehicle-data.js): the garage, and the dealership / airport purchases (the app only offers Buy while you stand there in the real world) */
     garage: () => LG.vehicles(), garageValue: () => LG.vehValue(), vehicleCatalogue: () => VehicleData,
-    buyVehicle: (model, col) => R(LG.buyVehicle(model, col)), rentVehicle: model => R(LG.rentVehicle(model)), sellVehicle: slot => R(LG.sellVehicle(slot)), repaintVehicle: (slot, col) => R(LG.repaintVehicle(slot, col))
+    buyVehicle: BL((model, col) => R(LG.buyVehicle(model, col))), rentVehicle: BL(model => R(LG.rentVehicle(model))), sellVehicle: BL(slot => R(LG.sellVehicle(slot))), repaintVehicle: BL((slot, col) => R(LG.repaintVehicle(slot, col)))
   };
   const loans = { list: () => LG.loanList(), plans: () => LG.plans(), limit: () => LG.loanLimit(), owed: () => LG.debt(), take: (plan, d) => R(LG.takeLoan(plan, d)), repay: (slot, d) => R(LG.repay(slot, d)) };
   /* the old fixed-property API now only reports your houses (kept so older widgets keep working) */

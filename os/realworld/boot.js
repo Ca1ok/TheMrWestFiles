@@ -3,11 +3,13 @@
  * Read os/realworld/README.md before changing anything. */
 (window.__OSM = window.__OSM || []).push(function(K){
   const OS = K.facade, FILES = ['terrain', 'mesh', 'layout', 'vehicles', 'nav', 'chunkgen', 'env', 'weather', 'gfxprefs', 'gfx', 'screens', 'interiors', 'cells', 'props', 'glb', 'phys', 'drive', 'traffic', 'fx', 'crime', 'jobs', 'npcs', 'net', 'streamer', 'game'].map(f => 'os/realworld/' + f + '.js');
-  let api = null, loading = null; const btn = document.getElementById('rwGo'), brand = document.getElementById('rwBrand'), menu = document.getElementById('rwMenu'), screen = document.getElementById('screen');
+  /* BETA MAP (administrators only, Settings → Administrator): read ONCE when the engine loads. While it is on the world is a sandbox — no presence, no purchases/sales (K.betaWorld, api.js), its own saved positions. */
+  const wantBeta = () => { try{ return OS.auth.isAdmin() && OS.prefs.get('betaMap') === true; }catch(e){ return false; } };
+  let api = null, loading = null, betaOn = false; const btn = document.getElementById('rwGo'), brand = document.getElementById('rwBrand'), menu = document.getElementById('rwMenu'), screen = document.getElementById('screen');
   const add = (tag, attrs) => new Promise((res, rej) => { const e = document.createElement(tag); Object.assign(e, attrs); e.onload = res; e.onerror = () => rej(new Error('Could not load ' + (attrs.src || attrs.href))); document.head.appendChild(e); });
   function ensure(){
     if(api) return Promise.resolve(api);
-    if(!loading) loading = (async () => { if(!document.getElementById('rwCss')) await add('link', { id: 'rwCss', rel: 'stylesheet', href: 'os/realworld/realworld.css' }); await Promise.all(FILES.map(src => add('script', { src, async: false }))); api = window.RealWorld.start(K); return api; })().catch(e => { loading = null; throw e; });
+    if(!loading) loading = (async () => { if(!document.getElementById('rwCss')) await add('link', { id: 'rwCss', rel: 'stylesheet', href: 'os/realworld/realworld.css' }); betaOn = wantBeta(); if(betaOn){ window.RW_BETA = true; K.betaWorld = true; await add('script', { src: 'os/realworld/leonida-data.js', async: false }); } await Promise.all(FILES.concat(betaOn ? ['os/realworld/regions.js'] : []).map(src => add('script', { src, async: false }))); api = window.RealWorld.start(K); return api; })().catch(e => { loading = null; throw e; });
     return loading;
   }
   async function enter(){
@@ -19,7 +21,7 @@
   /* fast travel (WestMap): in the world → fade and move; on the desktop → step outside right there */
   async function travelTo(x, z, yaw){
     if(api && api.active()) return api.travelTo(x, z, yaw);
-    try{ OS.prefs.set('rwPos', { x: Math.round(x), z: Math.round(z), yaw: Math.round((yaw || 0) * 100) / 100 }); }catch(e){} return enter();
+    try{ OS.prefs.set((api ? betaOn : wantBeta()) ? 'rwPosB' : 'rwPos', { x: Math.round(x), z: Math.round(z), yaw: Math.round((yaw || 0) * 100) / 100 }); }catch(e){} return enter();
   }
   /* WestOS menu: click the brand → dropdown. In WestOS: "Touch grass". In the real world (incl. the phone view): "Back outside" + "Back to WestOS". Exactly one brand icon shows: the WestOS icon on the desktop, the outdoors icon whenever the real world is open. */
   const txt = document.getElementById('rwGoTxt'), sub = document.getElementById('rwGoSub'), home = document.getElementById('rwHome');
@@ -32,5 +34,5 @@
   if(home) home.addEventListener('click', () => { toggle(false); if(api) api.exit(); refresh(); });
   try{ new MutationObserver(refresh).observe(screen, { attributes: true, attributeFilter: ['class'] }); }catch(e){}
   refresh();
-  OS.realworld = { at: id => !!(api && api.active() && api.vehicles && api.vehicles.at(id)), vehicles: () => api && api.vehicles, travelTo, hold: on => { if(api && api.active()) api.hold(on); }, openMap: () => { if(api && api.active()) api.openMap(); else OS.open('WestMap'); }, enter, exit: () => { if(api) api.exit(); refresh(); }, phone: on => { if(api) api.phone(on); }, active: () => !!(api && api.active()), unstuck: () => { if(api && api.active()) api.unstuck(); }, drive: slot => api && api.active() ? api.drive(slot) : false, driveState: () => api && api.driveState && api.driveState(), driveSet: o => api && api.driveSet && api.driveSet(o), quality: () => api && api.quality && api.quality(), cycleQuality: () => { if(api && api.active()) api.cycleQuality(); }, state: () => api && api.state(), api: () => api };
+  OS.realworld = { beta: () => api ? betaOn : wantBeta(), at: id => !!(api && api.active() && api.vehicles && api.vehicles.at(id)), vehicles: () => api && api.vehicles, travelTo, hold: on => { if(api && api.active()) api.hold(on); }, openMap: () => { if(api && api.active()) api.openMap(); else OS.open('WestMap'); }, enter, exit: () => { if(api) api.exit(); refresh(); }, phone: on => { if(api) api.phone(on); }, active: () => !!(api && api.active()), unstuck: () => { if(api && api.active()) api.unstuck(); }, drive: slot => api && api.active() ? api.drive(slot) : false, driveState: () => api && api.driveState && api.driveState(), driveSet: o => api && api.driveSet && api.driveSet(o), quality: () => api && api.quality && api.quality(), cycleQuality: () => { if(api && api.active()) api.cycleQuality(); }, state: () => api && api.state(), api: () => api };
 });

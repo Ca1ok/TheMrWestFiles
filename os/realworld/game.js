@@ -24,6 +24,7 @@
       <div id="rwLoad"><div class="t">Stepping outside…</div><div class="bar"><i></i></div></div><div id="rwFade"></div></div>`;
     screen.insertBefore(rootEl, document.getElementById('menubar'));
     const cv = $('#rwc'), S = { running: false, phone: false, mode: 'world', nh: 64, nd: 1, scale: 1, fps: 60, holdUntil: 0, loading: true, t0: 0 };
+    const PK = k => window.RW_BETA ? k + 'B' : k;      // positions/cars parked in the BETA map live under their own keys, so switching maps never drops you into the sea or a wall
     let gfx = null, st = null, net = null, scr = null, npcs = null, dlg = null, raf = 0, last = 0, cells = null, cooldown = 0, toastT = 0, helpShown = false;
     const P = { x: 700, y: 0, z: 560, vx: 0, vz: 0, vy: 0, yaw: 0, pitch: 0, mv: 0, bob: 0, inside: false, grounded: true, cy: 0 };
     const keys = {}, touch = { on: false, mx: 0, mz: 0, run: false, jump: false, look: null, stick: null };
@@ -111,15 +112,15 @@
     }
     const crashMsg = (d, why) => why + (d.q.stolen ? ' The police impounded the wreck.' : ' Your ' + d.m.name + ' was towed back to its parking spot.');
     const parkKey = q => q.slot + ':' + (q.t || 0);
-    const parkedAll = () => { try{ return OS.prefs.get('rwVeh') || {}; }catch(e){ return {}; } };
+    const parkedAll = () => { try{ return OS.prefs.get(PK('rwVeh')) || {}; }catch(e){ return {}; } };
     /* where you left a vehicle is remembered per garage record (slot + purchase time) in your own prefs — nothing goes to the shared database */
-    function setParked(q, on){ if(!q.slot) return; try{ const pk = Object.assign({}, parkedAll()), k = parkKey(q); if(on) pk[k] = [Math.round(q.x * 10) / 10, Math.round(q.z * 10) / 10, Math.round(q.yaw * 100) / 100]; else delete pk[k]; const ks = Object.keys(pk); if(ks.length > 40) delete pk[ks[0]]; OS.prefs.set('rwVeh', pk); }catch(e){} }
+    function setParked(q, on){ if(!q.slot) return; try{ const pk = Object.assign({}, parkedAll()), k = parkKey(q); if(on) pk[k] = [Math.round(q.x * 10) / 10, Math.round(q.z * 10) / 10, Math.round(q.yaw * 100) / 100]; else delete pk[k]; const ks = Object.keys(pk); if(ks.length > 40) delete pk[ks[0]]; OS.prefs.set(PK('rwVeh'), pk); }catch(e){} }
     function applyParking(garage){
       const pk = parkedAll(), live = {}; let stale = false;
       V.list.forEach(q => { if(!q.slot) return; const g = garage.find(x => x.slot === q.slot); q.t = g ? g.t : 0; q.rentEnd = g && g.expires ? g.expires : 0; live[parkKey(q)] = 1; const r = pk[parkKey(q)];
         if(Array.isArray(r) && r.length === 3 && r.every(isFinite) && Math.hypot(r[0], r[1]) < L.radius() + 2200){ q.x = r[0]; q.z = r[1]; q.yaw = r[2]; } });
       if(garage.length) for(const k in pk) if(!live[k]) stale = true;         // a sold vehicle's spot (never pruned while the garage has not loaded yet)
-      if(stale){ try{ const keep = {}; for(const k in pk) if(live[k]) keep[k] = pk[k]; OS.prefs.set('rwVeh', keep); }catch(e){} }
+      if(stale){ try{ const keep = {}; for(const k in pk) if(live[k]) keep[k] = pk[k]; OS.prefs.set(PK('rwVeh'), keep); }catch(e){} }
     }
     const lerpA = (a, b, k) => wrapA(a + wrapA(b - a) * k);
     function startDrive(q){
@@ -289,14 +290,14 @@
     function gpuUp(){
       if(gfx) return true; gfx = RW.GFX.create(cv, { aa: (() => { let s = null; try{ s = GP.read(OS.prefs.get('rwGfx'), OS.prefs.get('rwQuality')); }catch(e){} return !perfLow() && (!s || s.p !== 'custom' || !!s.o.aa); })() }); if(!gfx) return false; S.nh = nh(); S.nd = G.districtCount(S.nh); L.setup(S.nh); T.setup(L.radius()); scr = RW.Screens.manager(gfx); npcs = RW.NPC.create(G, L, BG);
       st = RW.Streamer.create(gfx, { nh: S.nh, radius: perfLow() ? cfg.perfStart : cfg.startRadius, base: 'os/realworld/', skip: farSea }); initQuality(); gfx.onRestore = () => { st.free(); st = RW.Streamer.create(gfx, { nh: S.nh, radius: perfLow() ? cfg.perfStart : cfg.startRadius, skip: farSea }); initQuality(); };
-      net = RW.Net.create(K); cells = RW.Cells.create(gfx); if(RW.FX){ fx = RW.FX.create(); fxA = new Float32Array(RW.FX.MAX * 8); fxD = new Float32Array(RW.FX.MAX * 8); } if(RW.Assets && !RW.Assets.tried){ RW.Assets.tried = true; RW.Assets.ready = RW.Assets.load('assets/world/').catch(() => {}); } return true;
+      net = window.RW_BETA ? RW.Net.offline() : RW.Net.create(K); cells = RW.Cells.create(gfx); if(RW.FX){ fx = RW.FX.create(); fxA = new Float32Array(RW.FX.MAX * 8); fxD = new Float32Array(RW.FX.MAX * 8); } if(RW.Assets && !RW.Assets.tried){ RW.Assets.tried = true; RW.Assets.ready = RW.Assets.load('assets/world/').catch(() => {}); } return true;
     }
     function gpuDown(){ if(!gfx) return; try{ if(net) net.stop(); if(st) st.free(); if(scr) scr.clear(); if(cells) cells.clear(); jobs.cancel(); if(dyn.plots) gfx.free(dyn.plots); if(dyn.marks) gfx.free(dyn.marks); if(blkMesh) gfx.free(blkMesh); if(jobMesh) gfx.free(jobMesh); blkMesh = jobMesh = null; blkVer = jobVer = -1; ocean = null; gfx.destroy(); }catch(e){} if(fx) fx.clear(); if(flashEl){ flashEl.remove(); flashEl = null; flashO = 0; } fx = fxA = fxD = null; dmgMap.clear(); gfx = st = net = scr = npcs = cells = null; S.cell = null; S.room = null; S.busy = false; P.inside = false; closeDialog(true); dyn = { plots: null, marks: null, sig: '' }; const c2 = cv.cloneNode(false); cv.replaceWith(c2); }
 
     /* ---------------- spawn / travel ---------------- */
     const homePose = () => { const h = OS.homes.home && OS.homes.home(); if(!h || !h.g) return null; const p = RW.Nav.housePose(+String(h.id).slice(1)); return p ? Object.assign({ n: 'Home · ' + p.name }, p) : null; };
     function spawnPoint(){
-      const sp = OS.prefs && OS.prefs.get && OS.prefs.get('rwPos'); if(sp && isFinite(sp.x) && isFinite(sp.z) && Math.hypot(sp.x, sp.z) < L.radius() + 200) return { x: sp.x, z: sp.z, yaw: sp.yaw || 0 };
+      const sp = OS.prefs && OS.prefs.get && OS.prefs.get(PK('rwPos')); if(sp && isFinite(sp.x) && isFinite(sp.z) && Math.hypot(sp.x, sp.z) < L.radius() + 200) return { x: sp.x, z: sp.z, yaw: sp.yaw || 0 };
       const h = homePose(); if(h) return h; return plazaPose();
     }
     const plazaPose = () => Object.assign({ n: 'Town Square' }, RW.Nav.plazaPose());
@@ -597,7 +598,7 @@
         c.fillStyle = '#ff9a4a'; for(const q of botList){ if(!q.vis) continue; const dx = q.x - P.x, dz = q.z - P.z; if(dx * dx + dz * dz < 14000){ c.beginPath(); c.arc(dx, dz, 2.6, 0, TAU); c.fill(); } } c.fillStyle = '#5aa0ff'; if(net) net.others.forEach(o => { const dx = o.x - P.x, dz = o.z - P.z; if(!o.inside && dx * dx + dz * dz < 17000){ if(o.v){ c.save(); c.translate(dx, dz); c.rotate(o.yaw); c.fillRect(-2.6, -4.6, 5.2, 9.2); c.restore(); } else { c.beginPath(); c.arc(dx, dz, 3.4, 0, TAU); c.fill(); } } }); }
       c.restore(); c.save(); c.translate(84, 84); c.fillStyle = '#fff'; c.beginPath(); c.moveTo(0, -8); c.lineTo(5, 6); c.lineTo(0, 3); c.lineTo(-5, 6); c.closePath(); c.fill(); c.restore(); c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = 2; c.beginPath(); c.arc(84, 84, 82, 0, TAU); c.stroke(); c.fillStyle = '#fff'; c.font = '700 11px system-ui'; c.fillText('N', 80 + Math.sin(P.yaw) * 70 - 0, 88 - Math.cos(P.yaw) * 70);
     }
-    const districtName = () => S.cell ? S.cell.name : RW.Nav.districtAt(P.x, P.z);
+    const districtName = () => S.cell ? S.cell.name : (window.RW_BETA && RW.Regions ? RW.Regions.label(P.x, P.z) : RW.Nav.districtAt(P.x, P.z));
     function clockText(){ const e = env ? env : RW.Env.state(OS.now() + (RW.timeShift || 0), null), ph = e.phase, NF = RW.Env.NF, hr = ph >= NF ? 6 + (ph - NF) / (1 - NF) * 16 : (22 + ph / NF * 8) % 24, h = Math.floor(hr), m = Math.floor((hr - h) * 60); return ('0' + h).slice(-2) + ':' + ('0' + m).slice(-2); }
     function setPrompt(txt, sub){ const e = $('#rwPrompt'); if(!txt){ e.classList.remove('show'); return; } e.innerHTML = (touch.on ? '' : '<kbd>E</kbd>') + '<span>' + esc(txt) + '</span>' + (sub ? '<small>' + esc(sub) + '</small>' : ''); e.classList.add('show'); }
     let hudT = 0, hudLoc = '', lastTip = '';
@@ -781,7 +782,7 @@
       if(net) net.start(P.x, P.z); last = performance.now(); fpsT = last; raf = requestAnimationFrame(loop); setTimeout(() => { if(net && !net.on && S.running) net.start(P.x, P.z); }, 4000); return true;
     }
     function exit(){
-      if(!S.running) return; if(dv) endDrive(); crime.reset(); S.running = false; cancelAnimationFrame(raf); document.exitPointerLock && document.exitPointerLock(); try{ OS.prefs.set('rwPos', { x: Math.round(S.room ? S.room.ret.x : P.x), z: Math.round(S.room ? S.room.ret.z : P.z), yaw: Math.round(P.yaw * 100) / 100 }); }catch(e){}
+      if(!S.running) return; if(dv) endDrive(); crime.reset(); S.running = false; cancelAnimationFrame(raf); document.exitPointerLock && document.exitPointerLock(); try{ OS.prefs.set(PK('rwPos'), { x: Math.round(S.room ? S.room.ret.x : P.x), z: Math.round(S.room ? S.room.ret.z : P.z), yaw: Math.round(P.yaw * 100) / 100 }); }catch(e){}
       screen.classList.remove('rw-on', 'rw-phone'); S.phone = false; try{ OS.homes.watchMap(false); }catch(e){} gpuDown();
     }
     function phone(on){ if(!S.running) return; S.phone = on; screen.classList.toggle('rw-phone', on); if(on){ document.exitPointerLock && document.exitPointerLock(); $('#rwPause').classList.remove('show'); } else { last = performance.now(); $('#rwPause').classList.toggle('show', !touch.on); } }

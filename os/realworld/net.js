@@ -43,5 +43,7 @@
     };
     return N;
   }
-  RW.Net = { create, cellOf };
+  /* the beta map is a sandbox: no presence is written or read, so the live players never see (or are confused by) a beta tester */
+  const offline = () => ({ others: new Map(), on: false, sent: 0, legacy: false, offline: true, start(){ return Promise.resolve(); }, stop(){}, tick(){} });
+  RW.Net = { create, cellOf, offline };
 })(typeof self !== 'undefined' ? self : this);
