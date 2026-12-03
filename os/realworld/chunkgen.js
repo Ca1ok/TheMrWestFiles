@@ -17,13 +17,15 @@
 
   /* ---------------- ground ---------------- */
   /* h = ground height, ny = the surface normal's y (1 flat … 0 vertical): forests stop at the tree line (~60-105 m up) and on steep faces */
+  const built = (x, z) => T.beta ? 0 : L.builtAt(x, z);       // the empty Westnida map has no built-up land
+  function noTree(x, z){ const R = T.roadsMod && T.roadsMod(), c = R && R.corridor(x, z); return !!(c && c.d < c.hw + 4.5); }
   function forestAmt(x, z, b, h, ny){ let f = sm(0.5, 0.7, T.vn(x / 70 + 40, z / 70 + 13)) * (1 - sm(0.04, 0.3, b)); if(h !== undefined) f *= (1 - sm(55, 105, h)) * sm(0.62, 0.82, ny === undefined ? 1 : ny); return f; }
   function groundColor(x, z, b, h, ny, lr){
     if(lr !== undefined && lr < 5 && T.onPier(x, z)) return shade([158, 120, 82], 0.9 + 0.12 * (Math.floor(z * 1.6) % 2));                                       // the pier's boards
     if(lr !== undefined && lr < 0.12){ const dd = Math.max(0, -lr); return mix(C.shallow, C.deep, Math.min(1, Math.pow(sm(0, 34, dd), 0.8))); }        // the sea: colour by depth (the surface itself is the flat plane at sea level)
     const n1 = T.vn(x / 23 + 5, z / 23 + 1), n2 = T.vn(x / 5 + 2, z / 5 + 8); let c = mix(C.grass, C.dry, sm(0.5, 0.85, T.vn(x / 90, z / 90 + 3)));
     const fa = forestAmt(x, z, b, h, ny); if(fa > 0) c = mix(c, C.forest, fa * 0.8);
-    const u = 1 - sm(110, 270, Math.hypot(x, z * 1.35)); if(u > 0.02) c = mix(c, C.urban, u * 0.55);
+    const u = T.beta ? 0 : 1 - sm(110, 270, Math.hypot(x, z * 1.35)); if(u > 0.02) c = mix(c, C.urban, u * 0.55);
     let k = 0.9 + 0.17 * n1 + 0.05 * n2;
     if(h !== undefined && b < 0.9){                                                      // the mountains: alpine meadow → bare rock (and rock on every steep face) → snow above the snow line, never on cliffs
       const hn = h + 22 * (T.vn(x / 120 + 9, z / 120 + 4) - 0.5), y = ny === undefined ? 1 : ny;
@@ -33,6 +35,7 @@
       const line = 150 + 34 * (T.vn(x / 85 + 1, z / 85 + 14) - 0.5), snow = sm(line, line + 30, hn) * sm(0.5, 0.78, y); if(snow > 0.01){ c = mix(c, C.snow, snow); k = (0.86 + 0.14 * n1 + 0.04 * n2) * (0.93 + 0.1 * T.vn(x / 2.5 + 4, z / 7 + 1)); }   // wind-sculpted ripples
     }
     if(lr !== undefined && lr < 5){ const sand = 1 - sm(1.4, 5, lr); c = mix(c, lr < 0.9 ? C.wet : C.sand, sand); k = lr < 0.9 ? 0.86 : 0.94 + 0.08 * n2; }   // beach: wet sand at the waterline, dry sand above
+    if(T.beta && T.roadsMod){ const R = T.roadsMod(), rc = R && R.corridor(x, z); if(rc && !rc.br && rc.d < rc.hw + 5){ c = mix(c, [112, 106, 94], 0.85 * (1 - sm(rc.hw, rc.hw + 5, rc.d))); k = 0.95; } }       // gravel verge along every road
     return shade(c, k);
   }
   function terrain(mb, x0, z0, lod){
@@ -41,11 +44,11 @@
     const hAt = (i, j) => (i >= 0 && j >= 0 && i < rows && j < rows) ? H[j * rows + i] : T.height(x0 + i * st, z0 + j * st);
     for(let j = 0; j < rows; j++) for(let i = 0; i < rows; i++){
       const x = x0 + i * st, z = z0 + j * st, nx = (hAt(i - 1, j) - hAt(i + 1, j)) / (2 * st), nz = (hAt(i, j - 1) - hAt(i, j + 1)) / (2 * st), l = Math.hypot(nx, 1, nz);
-      const lr = LR[j * rows + i]; mb.v(x, H[j * rows + i], z, nx / l, 1 / l, nz / l, groundColor(x, z, L.builtAt(x, z), H[j * rows + i], 1 / l, lr), lr < 0.12 ? 253 : 255);   // alpha 253 = water: the shader ripples and glints it
+      const lr = LR[j * rows + i]; mb.v(x, H[j * rows + i], z, nx / l, 1 / l, nz / l, groundColor(x, z, built(x, z), H[j * rows + i], 1 / l, lr), lr < 0.12 ? 253 : 255);   // alpha 253 = water: the shader ripples and glints it
     }
     for(let j = 0; j < res; j++) for(let i = 0; i < res; i++){ const a = base + j * rows + i, b = a + 1, c = a + rows, d = c + 1; mb.tri(a, c, b); mb.tri(b, c, d); }
     const sk = SK[lod];   // skirts hide the cracks between neighbouring levels of detail
-    for(let i = 0; i < res; i++){ const xa = x0 + i * st, xb = xa + st, ha = H[i], ca = groundColor(xa, z0, L.builtAt(xa, z0), ha, 0.85, T.land(xa, z0)), hb = H[i + 1], hc = H[res * rows + i], hd = H[res * rows + i + 1];
+    for(let i = 0; i < res; i++){ const xa = x0 + i * st, xb = xa + st, ha = H[i], ca = groundColor(xa, z0, built(xa, z0), ha, 0.85, T.land(xa, z0)), hb = H[i + 1], hc = H[res * rows + i], hd = H[res * rows + i + 1];
       mb.quad([xa, ha, z0], [xb, hb, z0], [xb, hb - sk, z0], [xa, ha - sk, z0], [0, 0, -1], ca); mb.quad([xa, hc, z0 + CH], [xb, hd, z0 + CH], [xb, hd - sk, z0 + CH], [xa, hc - sk, z0 + CH], [0, 0, 1], ca);
       const za = z0 + i * st, zb = za + st, he = H[i * rows], hf = H[(i + 1) * rows], hg = H[i * rows + res], hh = H[(i + 1) * rows + res];
       mb.quad([x0, he, za], [x0, hf, zb], [x0, hf - sk, zb], [x0, he - sk, za], [-1, 0, 0], ca); mb.quad([x0 + CH, hg, za], [x0 + CH, hh, zb], [x0 + CH, hh - sk, zb], [x0 + CH, hg - sk, za], [1, 0, 0], ca); }
@@ -174,14 +177,39 @@
     X.links.forEach(lx => { for(let z = zl; z < zt + 2; z += 12) bar(lx, z + 6, 0.09, 6, Y); bar(lx, zl, X.w / 2, 0.15, Y); bar(lx, zl + 0.6, X.w / 2, 0.06, Y); bar(lx, zl + 1.3, X.w / 2, 0.06, Y); });   // link centre-lines + hold-short bars
   }
 
+
+  /* BETA MAP roads (roads.js): continuous multilane pavement that follows the terrain; bridges over water and valleys. Dynamic width: county route 1+1 lanes, highway 2+2, interstate 3+3 with a concrete median.
+     Each ~8 m segment belongs to the chunk holding its middle; the cross-sections are computed per sample, so neighbouring segments (and chunks) meet exactly. */
+  const R_ASPH = '#3b3d41', R_SHLD = '#6c6c68', R_WHT = '#e9e9e3', R_YEL = '#e3b524', R_CONC = '#aaa9a3', R_RAIL = '#c8c6be', R_UNDER = '#6a6965', RDY = [0.03, 0.16, 1.0, 2.3, 2.6];
+  function betaRoads(mb, x0, z0, lod){
+    const R = T.roadsMod && T.roadsMod(); if(!R) return; const inC = (x, z) => x >= x0 && x < x0 + CH && z >= z0 && z < z0 + CH;
+    R.near(x0 - 12, z0 - 12, x0 + CH + 12, z0 + CH + 12).forEach(e => {
+      const g = R.geo(e.cls), hw = g.hw, nL = g.lanes, lw = g.lane, med = g.med / 2, edge = hw - g.sh;
+      for(let i = 0; i < e.n - 1; i++){
+        if(!inC((e.X[i] + e.X[i + 1]) / 2, (e.Z[i] + e.Z[i + 1]) / 2)) continue;
+        const nx0 = -e.TZ[i], nz0 = e.TX[i], nx1 = -e.TZ[i + 1], nz1 = e.TX[i + 1], dy = RDY[lod] + 0.01 * e.cls, y0 = e.H[i] + dy, y1 = e.H[i + 1] + dy, bridge = e.BR[i] && e.BR[i + 1];
+        const P = (k, off, up) => k ? [e.X[i + 1] + nx1 * off, y1 + (up || 0), e.Z[i + 1] + nz1 * off] : [e.X[i] + nx0 * off, y0 + (up || 0), e.Z[i] + nz0 * off];
+        const strip = (a, b, col, up) => mb.quad(P(0, a, up), P(1, a, up), P(1, b, up), P(0, b, up), [0, 1, 0], col), wall = (off, up0, up1, side, col) => mb.quad(P(0, off, up0), P(1, off, up0), P(1, off, up1), P(0, off, up1), [nx0 * side, 0, nz0 * side], col);
+        if(lod >= 2){ strip(-hw, hw, R_ASPH); if(bridge && lod === 2){ wall(-hw, 0, -1.4, -1, R_CONC); wall(hw, 0, -1.4, 1, R_CONC); } continue; }
+        strip(-hw, -edge, R_SHLD); strip(edge, hw, R_SHLD);
+        if(g.barrier){ strip(-edge, -med, R_ASPH); strip(med, edge, R_ASPH); strip(-med, med, R_CONC, 0.01); strip(-0.4, 0.4, '#bdbcb5', 0.85); wall(-0.4, 0, 0.85, -1, R_CONC); wall(0.4, 0, 0.85, 1, R_CONC); }
+        else { strip(-edge, edge, R_ASPH); strip(-0.3, -0.12, R_YEL, 0.02); strip(0.12, 0.3, R_YEL, 0.02); }
+        strip(-edge + 0.12, -edge + 0.32, R_WHT, 0.02); strip(edge - 0.32, edge - 0.12, R_WHT, 0.02);
+        if(i % 3 !== 2) for(let j = 1; j < nL; j++){ const o = med + j * lw; strip(o - 0.1, o + 0.1, R_WHT, 0.02); strip(-o - 0.1, -o + 0.1, R_WHT, 0.02); }          // dashed lane lines
+        if(bridge){ wall(-hw, 0, -1.4, -1, R_CONC); wall(hw, 0, -1.4, 1, R_CONC); mb.quad(P(0, -hw, -1.4), P(0, hw, -1.4), P(1, hw, -1.4), P(1, -hw, -1.4), [0, -1, 0], R_UNDER);
+          wall(hw - 0.05, 0, 0.95, 1, R_RAIL); wall(hw - 0.2, 0, 0.95, -1, R_RAIL); strip(hw - 0.2, hw - 0.05, R_RAIL, 0.95); wall(-hw + 0.05, 0, 0.95, -1, R_RAIL); wall(-hw + 0.2, 0, 0.95, 1, R_RAIL); strip(-hw + 0.05, -hw + 0.2, R_RAIL, 0.95);
+          if(lod === 0 && i % 4 === 0){ const px = e.X[i], pz = e.Z[i], base = T.height(px, pz) - 0.6, r = 0.8 + 0.35 * e.cls; if(e.H[i] - base > 2.5) mb.cyl(px, pz, base, e.H[i] - 1.4, r, 8, R_CONC); } }
+      }
+    });
+  }
   function build(cx, cz, lod, nh){
     L.setup(nh); T.setup(L.radius());
     const x0 = cx * CH, z0 = cz * CH, inC = (x, z) => x >= x0 && x < x0 + CH && z >= z0 && z < z0 + CH;
     const mb = new MB(lod === 0 ? 16384 : 4096), cols = [], doors = [], props = [], stats = { houses: 0, blds: 0 }, ex = makeExtra(lod, cols, props), fine = lod === 0 ? 8 : 16;
-    terrain(mb, x0, z0, lod); roads(mb, x0, z0, lod);
-    runway(mb, x0, z0, lod); taxiways(mb, x0, z0, lod);
+    terrain(mb, x0, z0, lod); if(T.beta) betaRoads(mb, x0, z0, lod); else { roads(mb, x0, z0, lod);
+      runway(mb, x0, z0, lod); taxiways(mb, x0, z0, lod); }
     const box = (X, Z, w, d, ang, top) => cols.push(0, X, Z, w / 2 + 0.3, d / 2 + 0.3, Math.cos(ang), Math.sin(ang), top);
-    L.blocksNear(x0, z0, x0 + CH, z0 + CH).forEach(b => {
+    (T.beta ? [] : L.blocksNear(x0, z0, x0 + CH, z0 + CH)).forEach(b => {
       // ground covers
       if(lod <= 2 || lod === 4){ b.greens.forEach(q => { const m = q.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]); if(inC(m[0], m[1])) patch(mb, q, C.park, 0.07 * (lod + 1), fine * 1.5); });
         b.paved.forEach(q => { const m = q.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]); if(inC(m[0], m[1])) patch(mb, q, b.role === 'plaza' ? C.plaza : C.pad, 0.06 * (lod + 1), fine * 1.5); }); }
@@ -225,7 +253,7 @@
     /* THE WILD: every 16 m a jittered sample decides what grows / lies there by altitude, slope and the coast —
      *   beach: palms · lowland meadow: broadleaf woods, shrubs, flowers, the odd rock · foothills: conifer forest + boulders · bare mountain: rocks and crags · steep faces: rock · shallows: moored boats */
     if(lod <= 1) for(let i = 0; i < 8; i++) for(let j = 0; j < 8; j++){
-      const x = x0 + i * 16 + f01(cx * 8 + i, cz * 8 + j) * 14, z = z0 + j * 16 + f01(cz * 8 + j, cx * 8 + i + 99) * 14, bl = L.builtAt(x, z); if(bl > 0.12 || (T.rwy && (rw => rw && x > rw.x0 - 70 && x < rw.x1 + 70 && Math.abs(z - rw.z) < rw.hw + 45)(T.rwy()))) continue;
+      const x = x0 + i * 16 + f01(cx * 8 + i, cz * 8 + j) * 14, z = z0 + j * 16 + f01(cz * 8 + j, cx * 8 + i + 99) * 14, bl = T.beta ? 0 : built(x, z); if(bl > 0.12 || (T.beta && noTree(x, z)) || (T.rwy && (rw => rw && x > rw.x0 - 70 && x < rw.x1 + 70 && Math.abs(z - rw.z) < rw.hw + 45)(T.rwy()))) continue;
       const th = T.land(x, z), r = f01(cx * 8 + i + 400, cz * 8 + j), r2 = f01(cx * 8 + i + 900, cz * 8 + j + 7), sd = f01(i * 13 + cx, j * 7 + cz); if(th < 0.15){ if(th < -2.5 && th > -12 && r2 < 0.012 && lod === 0) ex.put(KIND.boat, x, z, 1, sd, f01(i, j) * 6.28, 0, 0); continue; }
       const tn = 1 / Math.hypot(1, T.slope(x, z)), fa = forestAmt(x, z, bl, th, tn), yaw = f01(i + 7, j + cz) * 6.28;
       if(th < 3.6){ if(r < 0.07) ex.put(KIND.palm, x, z, 0.8 + f01(i, j + cx) * 0.5, sd, yaw, 0.3, 7); else if(r2 < 0.02) ex.put(KIND.rock, x, z, 0.5 + f01(j, i) * 0.6, sd, yaw, 0.7, 1); continue; }
@@ -259,8 +287,6 @@
         else if(m.type === 'mast' && lod <= 2){ mb.cyl(x, z, y - 1, y + 38, 0.4, 6, '#c9ccd2'); mb.boxAA(x - 2.4, y + 31, z - 0.1, x + 2.4, y + 31.35, z + 0.1, '#c9ccd2'); mb.boxAA(x - 0.1, y + 25, z - 2.0, x + 0.1, y + 25.3, z + 2.0, '#c9ccd2'); mb.boxAA(x - 0.45, y + 38, z - 0.45, x + 0.45, y + 39.2, z + 0.45, '#ff3030', '#ff3030', GLOW); mb.boxAA(x + 2, y - 1, z + 2, x + 5.4, y + 2.4, z + 5.4, '#6b6f78', '#80858f'); cols.push(1, x, z, 0.8, 0, 0, 0, y + 20); cols.push(0, x + 3.7, z + 3.7, 1.7, 1.7, 1, 0, y + 2.4); }
         else if(m.type === 'cabin' && lod <= 1){ const w = 2.9, wc = '#8a5a36', rc = '#4f3322'; mb.boxR(x, z, w, w, m.yaw, y - 0.6, y + 2.7, wc, wc); mb.cone(x, z, y + 2.7, y + 4.9, 4.5, 4, rc); mb.boxR(x + Math.cos(m.yaw + 1.5708) * 0, z + 0, 0.5, 0.05, m.yaw, y, y + 2.0, '#2b1d14'); mb.boxAA(x + 1.0, y + 2.2, z - 1.4, x + 1.6, y + 5.2, z - 0.8, '#6a6f78'); mb.boxR(x + 1.6, z + 1.6, 0.9, 0.12, m.yaw, y + 0.9, y + 1.6, '#cfe3ef', '#cfe3ef'); cols.push(1, x, z, 3.5, 0, 0, 0, y + 4); }
       }); }
-      if(T.beta && lod <= 3){ const half = CH / 2 + 12; T.trails().forEach(run => { let cur = [], flush = () => { if(cur.length > 1) mb.ribbon(cur, lod >= 2 ? 8 : 6.4, '#9a7a52'); cur = []; };       // dirt trails between the towns (BETA map): a ribbon on the ground, 6.4 m wide
-          for(let i = 0; i < run.length; i++){ const p = run[i], q = run[i + 1] || p, steps = 3; for(let k = 0; k < (i === run.length - 1 ? 1 : steps); k++){ const t = k / steps, x = p[0] + (q[0] - p[0]) * t, z = p[1] + (q[1] - p[1]) * t; if(Math.abs(x - (x0 + CH / 2)) < half && Math.abs(z - (z0 + CH / 2)) < half) cur.push([x, T.height(x, z) + 0.07, z]); else flush(); } } flush(); }); }
     return { cx, cz, lod, mesh: mb.finish(), cols: new Float32Array(cols), doors, props: new Float32Array(props), stats };
   }
   return { CH, build, RES };

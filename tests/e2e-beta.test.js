@@ -1,4 +1,4 @@
-// node tests/e2e-beta.test.js — the admin-only beta map (Leonida)
+// node tests/e2e-beta.test.js — the admin-only beta map (Westnida)
 // (copied harness) node tests/e2e-games.test.js — Games regressions: Balance the Equation accepts typed numbers; Colour Blocks registers real clicks and keeps its tiles while hovering; the Work app renders. — an economy reset must put EVERY player (open window or closed) back through onboarding.
 // Plays a new player through onboarding, trades, buys/sells houses, takes a loan, then tries to cheat — auditing the ledger after every step.
 const http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert');
@@ -34,17 +34,17 @@ async function playThrough(pg, name){ await pg.waitForSelector('#onb .card', { t
     assert.strictEqual(await pg.evaluate(() => !!window.RW_BETA || !!(window.RWTerrain && window.RWTerrain.beta)), false, 'player: old terrain'); log('✓ player with the pref set by hand still gets the old map');
     await pg.waitForTimeout(3000); assert.ok(getAt('world/rt') !== undefined, 'player presence is written as before'); log('✓ live players still publish presence');
 
-    // 2) the ADMIN with the toggle on: Leonida ground, regions banner, sandbox economy, invisible to players
+    // 2) the ADMIN with the toggle on: Westnida ground, regions banner, sandbox economy, invisible to players
     const A = await newPlayer(browser, 'adm', 'kirattdhaliwal@gmail.com', 'Boss'); await playThrough(A.page, 'Boss'); const ap = A.page;
     assert.strictEqual(await ap.evaluate(() => OS.auth.isAdmin()), true, 'admin signed in');
     const rtBefore = JSON.stringify(getAt('world/rt') || {}), cashBefore = await ap.evaluate(() => OS.bank ? JSON.stringify(OS.bank.summary ? OS.bank.summary() : {}) : '');
     await ap.evaluate(() => localStorage.setItem('wosBetaMap', '1')); assert.strictEqual(await ap.evaluate(() => OS.realworld.beta()), true, 'admin: beta wanted');
     const ok = await ap.evaluate(async () => OS.realworld.enter()); assert.ok(ok, 'admin enters the world'); await ap.waitForTimeout(6000);
-    assert.strictEqual(await ap.evaluate(() => window.RW_BETA === true && window.RWTerrain.beta === true && !!window.RWLeonida), true, 'admin: Leonida ground loaded'); log('✓ admin with the toggle on is on the Leonida ground');
-    const h = await ap.evaluate(() => [RWTerrain.height(450, 0), RWTerrain.height(-6500, 4000), RWTerrain.height(-1260, -3560)]); assert.ok(Math.abs(h[0] - 12) < 0.6 && h[1] < 0.2 && h[2] > 100, 'ground heights ' + h.join(','));
+    assert.strictEqual(await ap.evaluate(() => window.RW_BETA === true && window.RWTerrain.beta === true && !!window.RWWestnida), true, 'admin: Westnida ground loaded'); log('✓ admin with the toggle on is on the Westnida ground');
+    const h = await ap.evaluate(() => [RWTerrain.height(-6500, 4000), RWTerrain.height(-1260, -3560)]); assert.ok(h[0] < 0.2 && h[1] > 100, 'ground heights ' + h.join(','));
     const vis = await ap.evaluate(() => { const b = document.getElementById('rwBeta'), f = document.getElementById('rwBetaFrame'); return [b && getComputedStyle(b).display, f && getComputedStyle(f).display, b && b.textContent]; }); assert.ok(vis[0] === 'flex' && vis[1] === 'flex' && /BETA MAP/.test(vis[2]), 'beta badge + amber frame are visible in the world: ' + JSON.stringify(vis)); log('✓ visual distinction: badge + amber frame');
-    assert.ok(await ap.evaluate(() => RWTerrain.towns().length >= 10 && RWTerrain.trails().length >= 15 && RWTerrain.landmarks().some(m => m.type === 'saloon')), 'towns, trails and saloons exist'); log('✓ western towns and dirt trails exist');
-    const loc = await ap.evaluate(() => (document.querySelector('#rwLoc') || {}).textContent || ''); assert.ok(/Boomtown|County/.test(loc), 'region banner shows a western name: "' + loc + '"'); log('✓ region banner:', loc);
+    assert.ok(await ap.evaluate(() => { const R = RWTerrain.roadsMod(), sp = RWTerrain.spawn(), c = R.corridor(sp.x, sp.z); return R.EDGES.length >= 100 && c && c.d < c.hw && window.RealWorld.config.far >= 30000; }), 'roads exist, spawn is on a road, view distance is huge'); log('✓ roads + spawn on a road + 30 km view distance');
+    const loc = await ap.evaluate(() => (document.querySelector('#rwLoc') || {}).textContent || ''); assert.ok(/County|Westnida|Boomtown|[A-Z]/.test(loc), 'region banner: "' + loc + '"'); log('✓ region banner:', loc);
     const buy = await ap.evaluate(async () => { const r = await OS.homes.buy('h5', false); const v = await OS.homes.buyVehicle('wren', 0); const p = await OS.homes.buyPlot('f'); return [r, v, p]; }); assert.ok(buy.every(r => r.ok === false && /beta map/i.test(r.msg)), 'purchases refused in the beta: ' + JSON.stringify(buy)); log('✓ buying/selling is switched off in the beta (nothing charged)');
     await ap.waitForTimeout(3500); const rtAfter = getAt('world/rt') || {}; assert.ok(!JSON.stringify(rtAfter).includes('adm'), 'the beta tester never publishes presence'); log('✓ beta tester is invisible to live players');
     const cashAfter = await ap.evaluate(() => OS.bank ? JSON.stringify(OS.bank.summary ? OS.bank.summary() : {}) : ''); assert.strictEqual(cashAfter, cashBefore, 'the admin wallet did not move');

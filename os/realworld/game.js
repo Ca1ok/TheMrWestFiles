@@ -161,6 +161,30 @@
     let ocean = null;
     /* open sea far from the player needs no chunk: the ocean plane already covers a seabed deeper than 10 m (9 samples per chunk, cached by the streamer) */
     function farSea(cx, cz){ const x0 = cx * 128, z0 = cz * 128; for(let i = 0; i <= 2; i++) for(let j = 0; j <= 2; j++) if(T.land(x0 + i * 64, z0 + j * 64) > -10) return false; return true; }
+
+    /* BETA MAP: the whole island as one coarse mesh (64 m grid) far below the streamed chunks, so the view reaches the horizon. Built a few rows per frame so it never stalls. */
+    let farMesh = null;
+    function makeFar(){
+      const F = { h: null, done: false }, LD = window.RWWestnida; if(!LD){ F.done = true; return F; }
+      const step = 64, X0 = LD.ox - 640, Z0 = LD.oz - 640, nx = Math.ceil((LD.nx * LD.cell + 1280) / step) + 1, nz = Math.ceil((LD.nz * LD.cell + 1280) / step) + 1, Hh = new Float32Array(nx * nz), Cc = new Uint8Array(nx * nz * 3), OFF = 9;
+      const mixc = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k], smt = T.sm;
+      const col = (x, z, h) => { if(h < 0.15) return [24, 104, 150]; const nn = T.vn(x / 150 + 3, z / 150 + 8), sl = T.slope(x, z); let c = mixc([88, 138, 62], [152, 142, 96], smt(0.45, 0.85, nn));
+        c = mixc(c, [50, 96, 52], 0.55 * smt(0.45, 0.7, T.vn(x / 260 + 40, z / 260 + 13)) * (1 - smt(40, 100, h))); c = mixc(c, [112, 118, 92], smt(30, 75, h) * 0.7); c = mixc(c, [124, 114, 104], Math.max(smt(80, 130, h), smt(0.5, 0.9, sl)));
+        c = mixc(c, [236, 239, 243], smt(150, 175, h) * smt(0.3, 0.7, 1 - sl)); if(h < 3.4) c = mixc(c, [214, 198, 150], 1 - smt(1.4, 3.4, h)); return c; };
+      let j = 0; const R = T.roadsMod && T.roadsMod();
+      function slice(){
+        const t0 = performance.now();
+        while(j < nz && performance.now() - t0 < 5){ for(let i = 0; i < nx; i++){ const x = X0 + i * step, z = Z0 + j * step, h = T.land(x, z), k = j * nx + i; Hh[k] = Math.max(h, T.SEA); const c = col(x, z, h); Cc[k * 3] = c[0]; Cc[k * 3 + 1] = c[1]; Cc[k * 3 + 2] = c[2]; } j++; }
+        if(j < nz){ setTimeout(slice, 0); return; }
+        const mb = new M.MB(nx * nz + 16); for(let b = 0; b < nz; b++) for(let a = 0; a < nx; a++){ const k = b * nx + a, hl = Hh[b * nx + Math.max(0, a - 1)], hr = Hh[b * nx + Math.min(nx - 1, a + 1)], hu = Hh[Math.max(0, b - 1) * nx + a], hd = Hh[Math.min(nz - 1, b + 1) * nx + a], ex = (hl - hr) / (2 * step), ez = (hu - hd) / (2 * step), l = Math.hypot(ex, 1, ez);
+          mb.v(X0 + a * step, Hh[k] - OFF, Z0 + b * step, ex / l, 1 / l, ez / l, [Cc[k * 3], Cc[k * 3 + 1], Cc[k * 3 + 2]], 255); }
+        for(let b = 0; b < nz - 1; b++) for(let a = 0; a < nx - 1; a++){ const k = b * nx + a; if(Hh[k] <= T.SEA + 0.01 && Hh[k + 1] <= T.SEA + 0.01 && Hh[k + nx] <= T.SEA + 0.01 && Hh[k + nx + 1] <= T.SEA + 0.01) continue; mb.tri(k, k + nx, k + 1); mb.tri(k + 1, k + nx, k + nx + 1); }
+        if(R && R.EDGES) R.EDGES.forEach(e => { const g = R.geo(e.cls), w = Math.max(g.hw, 11); for(let i = 0; i + 4 < e.n; i += 4){ const a = i, b = Math.min(e.n - 1, i + 4), n0 = [-e.TZ[a], e.TX[a]], n1 = [-e.TZ[b], e.TX[b]], y0 = e.H[a] - OFF + 2.2, y1 = e.H[b] - OFF + 2.2, cc = e.cls === 2 ? [226, 214, 150] : e.cls === 1 ? [200, 190, 150] : [170, 160, 130];       // far roads: drawn wider than life so they read from kilometres away
+            mb.quad([e.X[a] + n0[0] * w, y0, e.Z[a] + n0[1] * w], [e.X[b] + n1[0] * w, y1, e.Z[b] + n1[1] * w], [e.X[b] - n1[0] * w, y1, e.Z[b] - n1[1] * w], [e.X[a] - n0[0] * w, y0, e.Z[a] - n0[1] * w], [0, 1, 0], cc); } });
+        F.h = gfx.upload(mb.finish()); F.done = true;
+      }
+      setTimeout(slice, 0); return F;
+    }
     function makeOcean(){ const mb = new M.MB(16 * 16 * 4 + 8), c = [16, 70, 126], n = 16, w = 1000, o = -n * w / 2; for(let a = 0; a < n; a++) for(let b = 0; b < n; b++){ const x0 = o + a * w, z0 = o + b * w, k = mb.n; mb.v(x0, -0.4, z0, 0, 1, 0, c, 253); mb.v(x0 + w, -0.4, z0, 0, 1, 0, c, 253); mb.v(x0 + w, -0.4, z0 + w, 0, 1, 0, c, 253); mb.v(x0, -0.4, z0 + w, 0, 1, 0, c, 253); mb.tri(k, k + 2, k + 1); mb.tri(k, k + 3, k + 2); } return gfx.upload(mb.finish()); }   // 16 × 16 tiles of 1 km: huge triangles lose depth precision
     /* UNSTUCK (key U / the Unstuck button): finds the nearest spot where you — or your car / plane — overlap nothing and puts you there, level and at a standstill (same heading).
      * Searches rings out to 90 m; nothing free → a vehicle goes back to its parking spot, a walker to home / the town square. Works on foot, in a car and on the ground in a plane. */
@@ -295,12 +319,12 @@
     function gpuDown(){ if(!gfx) return; try{ if(net) net.stop(); if(st) st.free(); if(scr) scr.clear(); if(cells) cells.clear(); jobs.cancel(); if(dyn.plots) gfx.free(dyn.plots); if(dyn.marks) gfx.free(dyn.marks); if(blkMesh) gfx.free(blkMesh); if(jobMesh) gfx.free(jobMesh); blkMesh = jobMesh = null; blkVer = jobVer = -1; ocean = null; gfx.destroy(); }catch(e){} if(fx) fx.clear(); if(flashEl){ flashEl.remove(); flashEl = null; flashO = 0; } fx = fxA = fxD = null; dmgMap.clear(); gfx = st = net = scr = npcs = cells = null; S.cell = null; S.room = null; S.busy = false; P.inside = false; closeDialog(true); dyn = { plots: null, marks: null, sig: '' }; const c2 = cv.cloneNode(false); cv.replaceWith(c2); }
 
     /* ---------------- spawn / travel ---------------- */
-    const homePose = () => { const h = OS.homes.home && OS.homes.home(); if(!h || !h.g) return null; const p = RW.Nav.housePose(+String(h.id).slice(1)); return p ? Object.assign({ n: 'Home · ' + p.name }, p) : null; };
+    const homePose = () => { if(window.RW_BETA) return null; const h = OS.homes.home && OS.homes.home(); if(!h || !h.g) return null; const p = RW.Nav.housePose(+String(h.id).slice(1)); return p ? Object.assign({ n: 'Home · ' + p.name }, p) : null; };
     function spawnPoint(){
       const sp = OS.prefs && OS.prefs.get && OS.prefs.get(PK('rwPos')); if(sp && isFinite(sp.x) && isFinite(sp.z) && Math.hypot(sp.x, sp.z) < L.radius() + 200) return { x: sp.x, z: sp.z, yaw: sp.yaw || 0 };
       const h = homePose(); if(h) return h; return plazaPose();
     }
-    const plazaPose = () => Object.assign({ n: 'Town Square' }, RW.Nav.plazaPose());
+    const plazaPose = () => window.RW_BETA && T.spawn ? Object.assign({ n: 'Westnida' }, T.spawn()) : Object.assign({ n: 'Town Square' }, RW.Nav.plazaPose());
     const poiName = id => (G.POIS[id] && G.POIS[id].n) || id;
     async function teleport(x, z, yaw){ if(dv) endDrive(); fade(true); await sleep(280); if(!st) return; if(S.room){ if(cells) cells.clear(); S.room = null; S.cell = null; P.inside = false; if(scr) scr.set([]); } P.x = x; P.z = z; P.yaw = yaw || 0; P.vx = P.vz = P.vy = 0; P.y = P.cy = T.height(x, z); P.grounded = true; if(st) st.update(P.x, P.z); const t0 = performance.now(); while(!ringReady() && performance.now() - t0 < 4500){ await sleep(60); if(st) st.update(P.x, P.z); st && st.upload(3); } fade(false); }
     function ringReady(){ if(!st) return false; let n = 0, ok = 0; for(let i = -1; i <= 1; i++) for(let j = -1; j <= 1; j++){ n++; const c = st.chunks.get((Math.floor(P.x / 128) + i) + ',' + (Math.floor(P.z / 128) + j)); if(c && c.cur && c.lod <= 1) ok++; } return ok >= 8; }
@@ -390,7 +414,7 @@
     const collSets = () => { const sets = []; if(!S.room){ st.nearCols(P.x, P.z, c => sets.push({ a: c, st: 8 })); if(dynColsA) sets.push({ a: dynColsA, st: 8 }); if(V.cols) sets.push({ a: V.cols, st: 8 }); const cc = crime.cols(); if(cc && !(dv && dv.car)) sets.push({ a: cc, st: 8 }); if(footA && !dv) sets.push({ a: footA, st: 8 }); } if(S.room){ const cs = cells.sets(); for(let i = 0; i < cs.length; i++) sets.push(cs[i]); } return sets; };
 
     /* ---------------- people & cars ---------------- */
-    async function loadBots(){ try{ const m = await (RW.botSource ? RW.botSource() : OS.homes.bots()); botList = Object.keys(m || {}).map(id => { const r = m[id], n = +id.slice(1); return { id, n, b: { n, job: r.j || 'baker', thrift: typeof r.th === 'number' ? r.th : 0.5 }, home: r.h ? G.house(+String(r.h).slice(1)) : null, shirt: pack(hsl(G.h32(n, 19) % 360, 55, 52)), pants: pack(hsl(G.h32(n, 21) % 360, 30, 24)), init: 0, x: 0, z: 0, tx: 0, tz: 0, vx: 0, vz: 0, yaw: 0, ph: 0, mv: 0, vis: false, t: 0 }; }); }catch(e){} }
+    async function loadBots(){ if(window.RW_BETA){ botList = []; return; } try{ const m = await (RW.botSource ? RW.botSource() : OS.homes.bots()); botList = Object.keys(m || {}).map(id => { const r = m[id], n = +id.slice(1); return { id, n, b: { n, job: r.j || 'baker', thrift: typeof r.th === 'number' ? r.th : 0.5 }, home: r.h ? G.house(+String(r.h).slice(1)) : null, shirt: pack(hsl(G.h32(n, 19) % 360, 55, 52)), pants: pack(hsl(G.h32(n, 21) % 360, 30, 24)), init: 0, x: 0, z: 0, tx: 0, tz: 0, vx: 0, vz: 0, yaw: 0, ph: 0, mv: 0, vis: false, t: 0 }; }); }catch(e){} }
     function stepNPCs(t, dt){
       if(t - npcAt >= 100){ const now = OS.now(), nhh = S.nh; npcAt = t;
         for(const q of botList){ let s; try{ s = npcs.state(q.b, q.home, now, nhh, 0); }catch(e){ continue; }
@@ -737,7 +761,7 @@
     function render(dt, t){
       const dpr = Math.min(window.devicePixelRatio || 1, Q.o.dpr) * S.scale; gfx.resize(cv.clientWidth, cv.clientHeight, dpr);
       if(!baseEnv || t - envAt > 250){ envAt = t; grade = K.skin && K.skin(); baseEnv = RW.Env.state(OS.now() + (RW.timeShift || 0), grade && grade.three); if(!RW.Weather) { env = baseEnv; S.env = env; } }
-      if(RW.Weather && (!env || t - wxAt > 70)){ wxAt = t; wx = wxOn() ? RW.Weather.at(OS.now() + (RW.timeShift || 0)) : null; env = RW.Weather.apply(baseEnv, wx); S.env = env; }   // weather: the clock's sky, graded (overcast, fog, lightning); recomputed ~14×/s
+      if(RW.Weather && (!env || t - wxAt > 70)){ wxAt = t; wx = wxOn() ? RW.Weather.at(OS.now() + (RW.timeShift || 0)) : null; env = RW.Weather.apply(baseEnv, wx); if(window.RW_BETA) env = Object.assign({}, env, { fogD: env.fogD * 0.38 }); S.env = env; }   // weather: the clock's sky, graded (overcast, fog, lightning); recomputed ~14×/s
       st.update(S.room ? S.room.sx : P.x, S.room ? S.room.sz : P.z); st.upload(2); st.step(dt);
       if(t - sunTick > 2000){ sunTick = t; const n2 = nh(); if(n2 !== S.nh){ S.nh = n2; S.nd = G.districtCount(n2); L.setup(n2); T.setup(L.radius()); st.setNH(n2); } if(S.nh){ rebuildDyn(); rebuildVehicles(); } }
       if(t - botsAt > 90000){ botsAt = t; loadBots(); } stepNPCs(t, dt);
@@ -747,7 +771,7 @@
       if(gfx.shadowOn && !S.room && !S.cell){                       // ULTRA: sun shadows — the same buffers drawn once from the sun into a depth map
         const R = dv ? 110 : 80, f = gfx.V.f, fx = cam.pos[0] + f[0] * R * 0.45, fz = cam.pos[2] + f[2] * R * 0.45;
         if(gfx.beginShadow([fx, T.height(fx, fz) + 1, fz], R)){ gfx.startWorld(); st.draw(P.x, P.z, cfg.far); if(dyn.plots) gfx.draw(dyn.plots, 1, 1); st.drawProps(...propRange()); drawActorsAll(); gfx.endShadow(); } }
-      if(!S.room){ gfx.sky(e.cloud); gfx.startWorld(); if(!ocean) ocean = makeOcean(); gfx.draw(ocean, 1, 1); S.drawn = st.draw(P.x, P.z, cfg.far); if(dyn.plots) gfx.draw(dyn.plots, 1, 1); if(dyn.marks) gfx.draw(dyn.marks, 1, 1); syncExtras(); if(blkMesh) gfx.draw(blkMesh, 1, 1); if(jobMesh) gfx.draw(jobMesh, 1, 1);
+      if(!S.room){ gfx.sky(e.cloud); gfx.startWorld(); if(!ocean) ocean = makeOcean(); gfx.draw(ocean, 1, 1); if(window.RW_BETA){ if(!farMesh) farMesh = makeFar(); if(farMesh.h) gfx.draw(farMesh.h, 1, 1); } S.drawn = st.draw(P.x, P.z, cfg.far); if(dyn.plots) gfx.draw(dyn.plots, 1, 1); if(dyn.marks) gfx.draw(dyn.marks, 1, 1); syncExtras(); if(blkMesh) gfx.draw(blkMesh, 1, 1); if(jobMesh) gfx.draw(jobMesh, 1, 1);
         S.props = st.drawProps(...propRange()); }                      // trees, lamps, benches: one instanced call per kind
       if(cells.cells.size){ gfx.env = RW.Env.INDOOR; gfx.startWorld(); cells.draw(); gfx.env = e; if(S.cell){ scr.tick(P.x, P.z, t); scr.draw(); } }   // insides: only loaded ones, indoor light
       drawActorsAll();
