@@ -24,9 +24,9 @@
           mb.v(X0 + a * step, yAt(k), Z0 + b * step, ex / l, 1 / l, ez / l, [Cc[k * 3], Cc[k * 3 + 1], Cc[k * 3 + 2]], 255); }
         for(let b = tj; b < j1; b++) for(let a = ti; a < i1; a++){ const k = b * nx + a; if(Hh[k] <= T.SEA + 0.01 && Hh[k + 1] <= T.SEA + 0.01 && Hh[k + nx] <= T.SEA + 0.01 && Hh[k + nx + 1] <= T.SEA + 0.01) continue; const q = (b - tj) * w + (a - ti); mb.tri(q, q + w, q + 1); mb.tri(q + 1, q + w, q + w + 1); }
         const tx0 = X0 + ti * step, tx1 = X0 + i1 * step, tz0 = Z0 + tj * step, tz1 = Z0 + j1 * step;
-        if(R && R.EDGES) R.EDGES.forEach(e => { if(e.w < 13 || e.x1 < tx0 - 60 || e.x0 > tx1 + 60 || e.z1 < tz0 - 60 || e.z0 > tz1 + 60) return; const rw = Math.max(e.hw, 11);
+        if(R && R.EDGES) R.EDGES.forEach(e => { if(e.w < 13 || e.x1 < tx0 - 60 || e.x0 > tx1 + 60 || e.z1 < tz0 - 60 || e.z0 > tz1 + 60) return; const rwBase = e.hwMax || e.hw;
           for(let i = 0; i + 4 < e.n; i += 4){ const a = i, b = Math.min(e.n - 1, i + 4), mx = (e.X[a] + e.X[b]) / 2, mz = (e.Z[a] + e.Z[b]) / 2; if(mx < tx0 || mx >= tx1 || mz < tz0 || mz >= tz1) continue;
-            const n0 = [-e.TZ[a], e.TX[a]], n1 = [-e.TZ[b], e.TX[b]], y0 = Math.max(e.H[a] - OFF, 0.15) + 2.2, y1 = Math.max(e.H[b] - OFF, 0.15) + 2.2, cc = e.cream ? [226, 214, 150] : e.w >= 18 ? [200, 190, 150] : [170, 160, 130];       // far roads: drawn wider than life so they read from kilometres away
+            const rw = Math.max((e.W[a] + e.W[b]) / 4, 11), n0 = [-e.TZ[a], e.TX[a]], n1 = [-e.TZ[b], e.TX[b]], y0 = Math.max(e.H[a] - OFF, 0.15) + 2.2, y1 = Math.max(e.H[b] - OFF, 0.15) + 2.2, cc = e.cream ? [226, 214, 150] : e.w >= 18 ? [200, 190, 150] : [170, 160, 130];       // far roads: drawn wider than life so they read from kilometres away
             mb.quad([e.X[a] + n0[0] * rw, y0, e.Z[a] + n0[1] * rw], [e.X[b] + n1[0] * rw, y1, e.Z[b] + n1[1] * rw], [e.X[b] - n1[0] * rw, y1, e.Z[b] - n1[1] * rw], [e.X[a] - n0[0] * rw, y0, e.Z[a] - n0[1] * rw], [0, 1, 0], cc); } });
         F.hs.push(gfx.upload(mb.finish())); }
       F.h = F.hs.length ? F.hs[0] : null; F.draw = () => { for(const h of F.hs) gfx.draw(h, 1, 1); }; F.done = true;

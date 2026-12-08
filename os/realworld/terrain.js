@@ -72,7 +72,7 @@
   function roadsMod(){ if(RDM !== undefined) return RDM; RDM = null; try{ RDM = GL.RWRoads || (typeof module === 'object' && module.exports ? require('./roads.js') : null); }catch(e){ RDM = null; } if(RDM && RDM.init) RDM.init(landBetaRaw); return RDM; }
   function landBeta(x, z){
     const h = landBetaRaw(x, z); if(h < -0.3) return h; const R = roadsMod(); if(!R) return h; const c = R.corridor(x, z, true); if(!c) return h;
-    const w = 1 - sm(c.hw + 1.2, c.hw + 9 + 0.25 * c.hw, c.d); return w > 0 ? h + (c.h - 0.02 - h) * w : h;
+    const pl = c.hw + 4.6, w = 1 - sm(pl, pl + 8 + 0.3 * c.hw, c.d); return w > 0 ? h + (c.h - 0.02 - h) * w : h;          // a flat platform wider than the road (the 4 m ground mesh can never poke through the ribbon), then a graded verge
   }
   /* where a player appears: on the lowland road nearest the middle of the big city on the east side, facing along it */
   let SPN = null;

@@ -38,10 +38,12 @@
     if(T.beta && T.roadsMod){ const R = T.roadsMod(), rc = R && R.corridor(x, z, true); if(rc && rc.d < rc.hw + 4){ c = mix(c, [112, 106, 94], 0.85 * (1 - sm(rc.hw, rc.hw + 4, rc.d))); k = 0.95; } }       // gravel verge along every road
     return shade(c, k);
   }
+  let GRID0 = null;
   function terrain(mb, x0, z0, lod){
     const res = RES[lod], st = CH / res, rows = res + 1, H = new Float32Array(rows * rows), base = mb.n;
     const LR = new Float32Array(rows * rows); for(let j = 0; j < rows; j++) for(let i = 0; i < rows; i++){ const lv = T.land(x0 + i * st, z0 + j * st); LR[j * rows + i] = lv; H[j * rows + i] = Math.max(lv, T.SEA); }
     const hAt = (i, j) => (i >= 0 && j >= 0 && i < rows && j < rows) ? H[j * rows + i] : T.height(x0 + i * st, z0 + j * st);
+    GRID0 = { x0, z0, st, res, rows, H };                                                                // kept for betaRoads: the road ribbon is lifted above THIS mesh (it is only a 4-16 m grid)
     for(let j = 0; j < rows; j++) for(let i = 0; i < rows; i++){
       const x = x0 + i * st, z = z0 + j * st, nx = (hAt(i - 1, j) - hAt(i + 1, j)) / (2 * st), nz = (hAt(i, j - 1) - hAt(i, j + 1)) / (2 * st), l = Math.hypot(nx, 1, nz);
       const lr = LR[j * rows + i]; mb.v(x, H[j * rows + i], z, nx / l, 1 / l, nz / l, groundColor(x, z, built(x, z), H[j * rows + i], 1 / l, lr), lr < 0.12 ? 253 : 255);   // alpha 253 = water: the shader ripples and glints it
@@ -180,29 +182,41 @@
 
   /* BETA MAP roads (roads.js): continuous pavement that follows the terrain, with the width measured on the reference map. Lanes follow from the width (1+1 ... 4+4), a concrete median on the widest highways,
      lane lines, shoulders, bridges over water / valleys / lesser roads. Each ~8 m segment belongs to the chunk holding its middle; cross-sections are computed per sample, so neighbouring segments (and chunks) meet exactly. */
-  const R_ASPH = '#3b3d41', R_PATH = '#8d7f66', R_SHLD = '#6c6c68', R_WHT = '#e9e9e3', R_YEL = '#e3b524', R_CONC = '#aaa9a3', R_RAIL = '#c8c6be', R_UNDER = '#6a6965', RDY = [0.03, 0.16, 1.0, 2.3, 2.6];
+  const R_ASPH = '#3b3d41', R_PATH = '#8d7f66', R_SHLD = '#6c6c68', R_WHT = '#e9e9e3', R_YEL = '#e3b524', R_CONC = '#aaa9a3', R_RAIL = '#c8c6be', R_UNDER = '#6a6965', R_GRAV = '#7a705f', clamp01 = v => Math.max(0, Math.min(1, v)), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), RDY = [0.03, 0.16, 1.0, 2.3, 2.6];
   function betaRoads(mb, x0, z0, lod){
-    const R = T.roadsMod && T.roadsMod(); if(!R) return; const inC = (x, z) => x >= x0 && x < x0 + CH && z >= z0 && z < z0 + CH;
-    R.near(x0 - 12, z0 - 12, x0 + CH + 12, z0 + CH + 12).forEach(e => {
-      const hw = e.hw, nL = e.lanes, lw = e.lw, med = e.med / 2, edge = hw - e.sh, surf = e.path ? R_PATH : R_ASPH, yoff = 0.0035 * (e.id % 7);
+    const R = T.roadsMod && T.roadsMod(); if(!R) return; const inC = (x, z) => x >= x0 && x < x0 + CH && z >= z0 && z < z0 + CH, GR = GRID0;
+    /* the ground mesh exactly as terrain() built it (two triangles per cell, diagonal b-c) */
+    const gh = (a, b) => (GR && a >= 0 && b >= 0 && a < GR.rows && b < GR.rows && GR.x0 === x0 && GR.z0 === z0) ? GR.H[b * GR.rows + a] : Math.max(T.land(x0 + a * (CH / RES[lod]), z0 + b * (CH / RES[lod])), T.SEA);
+    const meshY = (x, z) => { const st = CH / RES[lod], fx = (x - x0) / st, fz = (z - z0) / st, i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, a = gh(i, j), b = gh(i + 1, j), c = gh(i, j + 1), d = gh(i + 1, j + 1); return u + v <= 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v); };
+    R.near(x0 - 16, z0 - 16, x0 + CH + 16, z0 + CH + 16).forEach(e => {
+      const nL = e.lanes, sh = e.sh, surf = e.path ? R_PATH : R_ASPH, cl = Math.min(e.cls, 5), cdy = 0.014 * (5 - cl);       // smaller roads ride a hair above bigger ones where they overlap (no flicker at junctions)
       for(let i = 0; i < e.n - 1; i++){
         if(!inC((e.X[i] + e.X[i + 1]) / 2, (e.Z[i] + e.Z[i + 1]) / 2)) continue;
-        const nx0 = -e.TZ[i], nz0 = e.TX[i], nx1 = -e.TZ[i + 1], nz1 = e.TX[i + 1], dy = RDY[lod] + yoff + 0.0015 * Math.min(e.w, 30), y0 = e.H[i] + dy, y1 = e.H[i + 1] + dy, bridge = e.BR[i] && e.BR[i + 1];
-        const P = (k, off, up) => k ? [e.X[i + 1] + nx1 * off, y1 + (up || 0), e.Z[i + 1] + nz1 * off] : [e.X[i] + nx0 * off, y0 + (up || 0), e.Z[i] + nz0 * off];
-        const strip = (a, b, col, up) => mb.quad(P(0, a, up), P(1, a, up), P(1, b, up), P(0, b, up), [0, 1, 0], col), wall = (off, up0, up1, side, col) => mb.quad(P(0, off, up0), P(1, off, up0), P(1, off, up1), P(0, off, up1), [nx0 * side, 0, nz0 * side], col);
-        if(lod >= 2){ strip(-hw, hw, surf); if(bridge && lod === 2){ wall(-hw, 0, -1.4, -1, R_CONC); wall(hw, 0, -1.4, 1, R_CONC); } continue; }
-        if(e.rwy){ strip(-hw, hw, '#2e3034'); strip(-hw + 1.2, -hw + 1.6, R_WHT, 0.02); strip(hw - 1.6, hw - 1.2, R_WHT, 0.02); if(i % 6 < 3) strip(-0.5, 0.5, R_WHT, 0.02); if(i < 2 || i >= e.n - 3){ for(let q = -4; q <= 4; q++) if(q) strip(q * (hw / 5.5) - 0.7, q * (hw / 5.5) + 0.7, R_WHT, 0.02); } continue; }       // runway: level asphalt, edge lines, dashed centre line, threshold bars at both ends
-        if(e.path){ strip(-hw, hw, surf); }
+        const bridge = e.BR[i] && e.BR[i + 1], pad = e.PAD[i] || e.PAD[i + 1], dy = RDY[lod] + cdy;
+        const nx = [-e.TZ[i], -e.TZ[i + 1]], nz = [e.TX[i], e.TX[i + 1]], hwk = [e.W[i] / 2, e.W[i + 1] / 2], mdk = e.barrier ? [e.med * clamp01((e.W[i] - 15) / 6), e.med * clamp01((e.W[i + 1] - 15) / 6)] : [0, 0];
+        const lwk = [0, 1].map(k => Math.max(2.4, (hwk[k] * 2 - 2 * sh - mdk[k]) / (2 * nL)));
+        const px = k => e.X[i + k], pz = k => e.Z[i + k];
+        /* offset functions: a strip is given as (k) => offset at the start (k=0) / end (k=1) of the segment */
+        const P = (k, off, up) => { const ox = px(k) + nx[k] * off, oz = pz(k) + nz[k] * off; let y = e.H[i + k] + dy; if(!bridge && lod <= 1){ const my = meshY(ox, oz) + 0.025 * (lod + 1); if(my > y) y = my; } return [ox, y + (up || 0), oz]; };
+        const O = (f, k) => typeof f === 'function' ? f(k) : f;
+        const strip = (fa, fb, col, up) => mb.quad(P(0, O(fa, 0), up), P(1, O(fa, 1), up), P(1, O(fb, 1), up), P(0, O(fb, 0), up), [0, 1, 0], col);
+        const wall = (fo, up0, up1, side, col) => mb.quad(P(0, O(fo, 0), up0), P(1, O(fo, 1), up0), P(1, O(fo, 1), up1), P(0, O(fo, 0), up1), [nx[0] * side, 0, nz[0] * side], col);
+        const HW = k => hwk[k], NHW = k => -hwk[k];
+        if(lod >= 2){ strip(NHW, HW, surf); if(bridge && lod === 2){ wall(NHW, 0, -1.4, -1, R_CONC); wall(HW, 0, -1.4, 1, R_CONC); } continue; }
+        if(e.rwy){ const hw = e.hw; strip(-hw, hw, '#2e3034'); strip(-hw + 1.2, -hw + 1.6, R_WHT, 0.02); strip(hw - 1.6, hw - 1.2, R_WHT, 0.02); if(i % 6 < 3) strip(-0.5, 0.5, R_WHT, 0.02); if(i < 2 || i >= e.n - 3){ for(let q = -4; q <= 4; q++) if(q) strip(q * (hw / 5.5) - 0.7, q * (hw / 5.5) + 0.7, R_WHT, 0.02); } continue; }
+        if(e.path || pad){ strip(NHW, HW, surf); }                                       // junction pad: ONE sheet of asphalt, no lines or shoulders across the main road
         else {
-          strip(-hw, -edge, R_SHLD); strip(edge, hw, R_SHLD);
-          if(e.barrier){ strip(-edge, -med, surf); strip(med, edge, surf); strip(-med, med, R_CONC, 0.01); strip(-0.4, 0.4, '#bdbcb5', 0.85); wall(-0.4, 0, 0.85, -1, R_CONC); wall(0.4, 0, 0.85, 1, R_CONC); }
-          else { strip(-edge, edge, surf); if(e.w >= 11){ strip(-0.3, -0.12, R_YEL, 0.02); strip(0.12, 0.3, R_YEL, 0.02); } else if(e.w >= 7 && i % 3 !== 2) strip(-0.1, 0.1, R_YEL, 0.02); }
-          strip(-edge + 0.12, -edge + 0.3, R_WHT, 0.02); strip(edge - 0.3, edge - 0.12, R_WHT, 0.02);
-          if(i % 3 !== 2) for(let j = 1; j < nL; j++){ const o = med + j * lw; strip(o - 0.1, o + 0.1, R_WHT, 0.02); strip(-o - 0.1, -o + 0.1, R_WHT, 0.02); }          // dashed lane lines
+          const EG = k => hwk[k] - sh, NEG = k => -(hwk[k] - sh), MD = k => mdk[k] / 2, NMD = k => -mdk[k] / 2;
+          strip(NHW, NEG, R_SHLD); strip(EG, HW, R_SHLD);
+          if(e.barrier && mdk[0] + mdk[1] > 2.4){ strip(NEG, NMD, surf); strip(MD, EG, surf); strip(NMD, MD, R_CONC, 0.01); strip(-0.4, 0.4, '#bdbcb5', 0.85); wall(-0.4, 0, 0.85, -1, R_CONC); wall(0.4, 0, 0.85, 1, R_CONC); }
+          else { strip(NEG, EG, surf); if(e.w >= 11){ strip(-0.3, -0.12, R_YEL, 0.02); strip(0.12, 0.3, R_YEL, 0.02); } else if(e.w >= 7 && i % 3 !== 2) strip(-0.1, 0.1, R_YEL, 0.02); }
+          strip(k => NEG(k) + 0.12, k => NEG(k) + 0.3, R_WHT, 0.02); strip(k => EG(k) - 0.3, k => EG(k) - 0.12, R_WHT, 0.02);
+          if(i % 3 !== 2) for(let j = 1; j < nL; j++){ const o = k => MD(k) + j * lwk[k]; strip(k => o(k) - 0.1, k => o(k) + 0.1, R_WHT, 0.02); strip(k => -o(k) - 0.1, k => -o(k) + 0.1, R_WHT, 0.02); }          // dashed lane lines (lanes widen / narrow smoothly with the road)
         }
-        if(bridge){ wall(-hw, 0, -1.4, -1, R_CONC); wall(hw, 0, -1.4, 1, R_CONC); mb.quad(P(0, -hw, -1.4), P(0, hw, -1.4), P(1, hw, -1.4), P(1, -hw, -1.4), [0, -1, 0], R_UNDER);
-          wall(hw - 0.05, 0, 0.95, 1, R_RAIL); wall(hw - 0.2, 0, 0.95, -1, R_RAIL); strip(hw - 0.2, hw - 0.05, R_RAIL, 0.95); wall(-hw + 0.05, 0, 0.95, -1, R_RAIL); wall(-hw + 0.2, 0, 0.95, 1, R_RAIL); strip(-hw + 0.05, -hw + 0.2, R_RAIL, 0.95);
-          if(lod === 0 && i % 4 === 0){ const px = e.X[i], pz = e.Z[i], base = T.height(px, pz) - 0.6, r = 0.6 + 0.045 * e.w; if(e.H[i] - base > 2.5) mb.cyl(px, pz, base, e.H[i] - 1.4, r, 8, R_CONC); } }
+        if(!bridge && lod <= 1){ wall(NHW, 0, -0.45, -1, R_GRAV); wall(HW, 0, -0.45, 1, R_GRAV); }          // an edge skirt: no daylight between the ribbon and the verge
+        if(bridge){ wall(NHW, 0, -1.4, -1, R_CONC); wall(HW, 0, -1.4, 1, R_CONC); mb.quad(P(0, -hwk[0], -1.4), P(0, hwk[0], -1.4), P(1, hwk[1], -1.4), P(1, -hwk[1], -1.4), [0, -1, 0], R_UNDER);
+          const rl = k => hwk[k] - 0.05, rl2 = k => hwk[k] - 0.2; wall(rl, 0, 0.95, 1, R_RAIL); wall(rl2, 0, 0.95, -1, R_RAIL); strip(rl2, rl, R_RAIL, 0.95); wall(k => -rl(k), 0, 0.95, -1, R_RAIL); wall(k => -rl2(k), 0, 0.95, 1, R_RAIL); strip(k => -rl(k), k => -rl2(k), R_RAIL, 0.95);
+          if(lod === 0 && i % 4 === 0){ const qx = e.X[i], qz = e.Z[i], base = T.height(qx, qz) - 0.6, r = 0.6 + 0.045 * e.W[i]; if(e.H[i] - base > 2.5) mb.cyl(qx, qz, base, e.H[i] - 1.4, r, 8, R_CONC); } }
       }
     });
   }
