@@ -10,7 +10,7 @@
   class MB {
     constructor(cap){ this.cap = cap || 2048; this.n = 0; this.ni = 0; this.buf = new ArrayBuffer(this.cap * 20); this._v(); this.idx = new Uint32Array(this.cap * 2); this.minY = 1e9; this.maxY = -1e9; }
     _v(){ this.f = new Float32Array(this.buf); this.i8 = new Int8Array(this.buf); this.u8 = new Uint8Array(this.buf); }
-    _grow(){ const nb = new ArrayBuffer(this.cap * 2 * 20); new Uint8Array(nb).set(this.u8); this.buf = nb; this.cap *= 2; this._v(); const ni = new Uint32Array(this.cap * 2); ni.set(this.idx); this.idx = ni; }
+    _grow(){ const nb = new ArrayBuffer(this.cap * 2 * 20); new Uint8Array(nb).set(this.u8); this.buf = nb; this.cap *= 2; this._v(); const ni = new Uint32Array(Math.max(this.cap * 2, this.idx.length)); ni.set(this.idx); this.idx = ni; }
     v(x, y, z, nx, ny, nz, c, a){
       if(this.n >= this.cap) this._grow(); const i = this.n++, o = i * 5, b = i * 20;
       this.f[o] = x; this.f[o + 1] = y; this.f[o + 2] = z; this.i8[b + 12] = Math.round(nx * 127); this.i8[b + 13] = Math.round(ny * 127); this.i8[b + 14] = Math.round(nz * 127);

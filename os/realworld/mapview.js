@@ -16,20 +16,20 @@
   /* the sky of the game, but never black: at night the map is a dusk you can still read (windows still glow) */
   function mapEnv(e){
     const n = e.night, lift = (a, b) => a.map((v, i) => v + (b[i] - v) * n * 0.85);
-    return Object.assign({}, e, { sunCol: lift(e.sunCol, [0.7, 0.74, 0.95]), sky: lift(e.sky, [0.38, 0.44, 0.62]), ground: lift(e.ground, [0.2, 0.2, 0.26]), fog: lift(e.fog, [0.36, 0.44, 0.62]), zenith: lift(e.zenith, [0.12, 0.2, 0.42]), horizon: lift(e.horizon, [0.4, 0.5, 0.7]), fogD: Math.min(e.fogD, 0.00022), night: Math.min(n, 0.4) });
+    return Object.assign({}, e, { sunCol: lift(e.sunCol, [0.7, 0.74, 0.95]), sky: lift(e.sky, [0.38, 0.44, 0.62]), ground: lift(e.ground, [0.2, 0.2, 0.26]), fog: lift(e.fog, [0.36, 0.44, 0.62]), zenith: lift(e.zenith, [0.12, 0.2, 0.42]), horizon: lift(e.horizon, [0.4, 0.5, 0.7]), fogD: (root.RWTerrain && root.RWTerrain.beta) ? 0.000006 : Math.min(e.fogD, 0.00022), night: Math.min(n, 0.4) });
   }
   function create(cv, G){
     const gfx = RW.GFX.create(cv, { aa: true }); if(!gfx) return null; const L = root.RWLayout, T = root.RWTerrain, m4 = RW.GFX.m4;
     const ov = document.createElement('canvas'); ov.style.cssText = 'position:absolute;pointer-events:none;left:0;top:0'; cv.parentNode.insertBefore(ov, cv.nextSibling); const ctx = ov.getContext('2d');
     const R = { view: { x: 0, y: 0, k: 0.5, b: 0, p: 0.9 }, stats: {}, npcPos: [], pplPos: [], loading: 0 }, V = R.view; let nh = 512; L.setup(nh); T.setup(L.radius());
     const st = RW.Streamer.create(gfx, { nh, radius: 1, LOD_AT: [2.2, 4.2, 7, 12], cap: 480, base: root.RW_BASE || '../os/realworld/' });
-    let W = 1, H = 1, cam = null, vp = null, key = '', lastT = 0, hy = 0;
+    let W = 1, H = 1, cam = null, vp = null, key = '', lastT = 0, hy = 0, far = null, sea = null;
     /* ---- the camera: an orbit around (V.x, ground, V.y), D metres away so that 1 metre at the target is V.k pixels ---- */
     function refresh(){
       const k = [V.x, V.y, V.k, V.b, V.p, cv.clientWidth, cv.clientHeight].join(); if(k === key && cam) return; key = k; W = cv.clientWidth || 1; H = cv.clientHeight || 1;
       const tf = Math.tan(FOV / 2), D = H / (2 * V.k * tf), pitch = V.p - Math.PI / 2 + 0.0008, yaw = -V.b, cp = Math.cos(pitch), f = [Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp], r = [Math.cos(yaw), 0, Math.sin(yaw)];
       hy = T.height(V.x, V.y); const eye = [V.x - f[0] * D, hy - f[1] * D, V.y - f[2] * D], u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
-      cam = { pos: eye, yaw, pitch, fov: FOV, near: Math.max(1.5, D * 0.03), far: clamp(D * 3 + 3500, 4000, 26000), D, f, r, u, tf };
+      cam = { pos: eye, yaw, pitch, fov: FOV, near: Math.max(1.5, D * 0.03), far: clamp(D * 3 + 3500, 4000, T.beta ? 120000 : 26000), D, f, r, u, tf };
       vp = m4.mul(m4.perspective(FOV, W / H, cam.near, cam.far), m4.view(eye, yaw, pitch).m);
     }
     R.resize = function(){ const w = cv.clientWidth, h = cv.clientHeight, dpr = Math.min(devicePixelRatio || 1, 1.5), W0 = ov.width, H0 = ov.height; gfx.resize(w, h, dpr); ov.width = Math.round(w * dpr); ov.height = Math.round(h * dpr); ov.style.left = cv.offsetLeft + 'px'; ov.style.top = cv.offsetTop + 'px'; ov.style.width = w + 'px'; ov.style.height = h + 'px'; key = ''; return W0 !== ov.width || H0 !== ov.height; };
@@ -68,7 +68,9 @@
     R.draw = function(S, t){
       const t0 = performance.now(); refresh(); const dt = clamp((t - lastT) / 1000 || 0.016, 0.001, 0.1); lastT = t; if(gfx.lost) return;
       const e = mapEnv(root.RealWorld.Env.state(Date.now(), null)); gfx.begin(cam, e, t / 1000); gfx.sky(1); gfx.startWorld();
-      st.updateView({ x: V.x, z: V.y, eye: cam.pos, reach: Math.min(cam.D * 2.4 + 250, L.radius() + 700) }); st.upload(3, 2.2e6); st.step(dt); const drawn = st.draw(V.x, V.y, 0);
+      st.updateView({ x: V.x, z: V.y, eye: cam.pos, reach: T.beta ? Math.min(cam.D * 0.9 + 200, 3200) : Math.min(cam.D * 2.4 + 250, L.radius() + 700) }); st.upload(3, 2.2e6); st.step(dt);
+      if(T.beta && RW.Far){ if(!sea) sea = RW.Far.ocean(gfx); gfx.drawBack(sea, 1, 1); if(!far) far = RW.Far.create(gfx); far.draw(); }          // the beta map: the whole island + sea at any zoom
+      const drawn = st.draw(V.x, V.y, 0);
       const props = st.drawProps(cam.D * 1.4 + 250, cam.D * 1.9 + 420); R.loading = st.progress();
       overlay(S, t);
       R.stats = { ms: performance.now() - t0, chunks: st.chunks.size, drawn, calls: gfx.calls, tris: Math.round(gfx.tris), props, pending: st.pending, built: st.built, mb: +(st.bytes / 1e6).toFixed(1), dist: Math.round(cam.D) };

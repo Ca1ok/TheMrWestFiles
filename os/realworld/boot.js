@@ -9,7 +9,7 @@
   const add = (tag, attrs) => new Promise((res, rej) => { const e = document.createElement(tag); Object.assign(e, attrs); e.onload = res; e.onerror = () => rej(new Error('Could not load ' + (attrs.src || attrs.href))); document.head.appendChild(e); });
   function ensure(){
     if(api) return Promise.resolve(api);
-    if(!loading) loading = (async () => { if(!document.getElementById('rwCss')) await add('link', { id: 'rwCss', rel: 'stylesheet', href: 'os/realworld/realworld.css' }); betaOn = wantBeta(); if(betaOn){ window.RW_BETA = true; K.betaWorld = true; await add('script', { src: 'os/realworld/westnida-data.js', async: false }); await add('script', { src: 'os/realworld/roads.js', async: false }); } await Promise.all(FILES.concat(betaOn ? ['os/realworld/regions.js'] : []).map(src => add('script', { src, async: false }))); if(betaOn && window.RealWorld.config) window.RealWorld.config.far = 30000; api = window.RealWorld.start(K); return api; })().catch(e => { loading = null; throw e; });
+    if(!loading) loading = (async () => { if(!document.getElementById('rwCss')) await add('link', { id: 'rwCss', rel: 'stylesheet', href: 'os/realworld/realworld.css' }); betaOn = wantBeta(); if(betaOn){ window.RW_BETA = true; K.betaWorld = true; await add('script', { src: 'os/realworld/westnida-data.js', async: false }); await add('script', { src: 'os/realworld/roads.js', async: false }); } await Promise.all(FILES.concat(betaOn ? ['os/realworld/regions.js', 'os/realworld/far.js'] : []).map(src => add('script', { src, async: false }))); if(betaOn && window.RealWorld.config) window.RealWorld.config.far = 30000; api = window.RealWorld.start(K); return api; })().catch(e => { loading = null; throw e; });
     return loading;
   }
   async function enter(){

@@ -46,79 +46,40 @@
     return h;
   }
 
-  /* ---------- BETA MAP: the state of Westnida (admin-only, see westnida-data.js / tools/make-westnida.py) ----------
+  /* ---------- BETA MAP: Westnida (admin-only; westnida-data.js, built by tools/westnida from the high-resolution reference map) ----------
    * Same pure-function contract as the old island; only the ground differs. Off unless RW_BETA is set before this file loads (boot.js / worker.js do that for an administrator who switched the beta map on).
-   * The downtown plateau + runway keep their coordinates (the whole city engine is built around them): the plateau is "reclaimed" onto the mainland east of the airport, everything else is Westnida. */
+   * Ground = the data grid (elevation E estimated from the map's hill-shading, signed distance to the open sea sd, lake bits lk) with a ragged coast and fine noise; then levelled along the roads. */
   const GL = typeof self !== 'undefined' ? self : globalThis, LD = (GL.RW_BETA && GL.RWWestnida && GL.RWWestnida.on) ? GL.RWWestnida : (typeof module === 'object' && module.exports && GL.RW_BETA ? (() => { try{ return require('./westnida-data.js'); }catch(e){ return null; } })() : null);
-  const HMAX = 190;                                                                                  // metres: the highest relief on the picture (Mount Cinder) — an estimate from hill shading
-  function samp(arr, x, z, scale, bias){                                                              // bilinear sample of a byte grid in world metres
-    const gx = (x - LD.ox) / LD.cell - 0.5, gz = (z - LD.oz) / LD.cell - 0.5, i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j;
+  const ssm = t => t * t * (3 - 2 * t);
+  function gridAt(arr, x, z, scale, bias){                                                            // C1 (smoothstep) bilinear sample of a grid in world metres
+    const gx = (x - LD.ox) / LD.cell, gz = (z - LD.oz) / LD.cell, i = Math.floor(gx), j = Math.floor(gz), fx = ssm(gx - i), fz = ssm(gz - j);
     const at = (a, b) => { a = a < 0 ? 0 : a >= LD.nx ? LD.nx - 1 : a; b = b < 0 ? 0 : b >= LD.nz ? LD.nz - 1 : b; return arr[b * LD.nx + a]; };
     return ((at(i, j) * (1 - fx) + at(i + 1, j) * fx) * (1 - fz) + (at(i, j + 1) * (1 - fx) + at(i + 1, j + 1) * fx) * fz - bias) * scale;
   }
-  const isLake = (x, z) => { const i = Math.round((x - LD.ox) / LD.cell - 0.5), j = Math.round((z - LD.oz) / LD.cell - 0.5); if(i < 0 || j < 0 || i >= LD.nx || j >= LD.nz) return false; const k = j * LD.nx + i; return ((LD.lk[k >> 3] >> (7 - (k & 7))) & 1) === 1; };
-  function coastD(x, z){                                                                              // signed metres to the shore (+ inland), ragged, with the plateau reclaimed
-    const wx = x + 26 * (vn(x / 95 + 3, z / 95 + 8) - 0.5) * 2, wz = z + 26 * (vn(x / 95 + 14, z / 95 + 1) - 0.5) * 2;
-    return samp(LD.sd, wx, wz, 8, 128);
+  const isLake = (x, z) => { const i = Math.round((x - LD.ox) / LD.cell), j = Math.round((z - LD.oz) / LD.cell); if(i < 0 || j < 0 || i >= LD.nx || j >= LD.nz) return false; const k = j * LD.nx + i; return ((LD.lk[k >> 3] >> (7 - (k & 7))) & 1) === 1; };
+  function coastD(x, z){                                                                              // signed metres to the open sea (+ inland), with a ragged edge
+    const wx = x + 14 * (vn(x / 61 + 3, z / 61 + 8) - 0.5) * 2, wz = z + 14 * (vn(x / 61 + 14, z / 61 + 1) - 0.5) * 2; return gridAt(LD.sd, wx, wz, 8, 128);
   }
   function landBetaRaw(x, z){
     const d = coastD(x, z);
-    if(d <= 0){ if(isLake(x, z)) return -(1.5 + 5 * sm(0, 90, -d)); return -60 * sm(0, 380, -d) * (0.6 + 0.4 * vn(x / 300 + 1, z / 300 + 5)) - 1.2 * sm(0, 24, -d); }
-    const wx = x + 85 * (vn(x / 430 + 5, z / 430 + 9) - 0.5) * 2, wz = z + 85 * (vn(x / 430 + 21, z / 430 + 2) - 0.5) * 2;
-    let h = 12 * Math.pow(sm(0, 150, d), 1.1);
-    h += sm(60, 330, d) * (6 * ((vn(wx / 640 + 7, wz / 640 + 3) - 0.5) * 1.3 + (vn(wx / 240 + 1, wz / 240 + 8) - 0.5) * 0.7) + 1.2 * (vn(wx / 70 + 4, wz / 70 + 2) - 0.5) * 2);
-    const rl = samp(LD.rel, x, z, 1 / 255, 0), m = sm(0.2, 0.75, rl) * sm(120, 650, d);       // only the strongly shaded country rises: the counties' lowlands stay gentle
-    if(m > 0.002){ const rg = ridge(wx, wz); h += m * (HMAX * Math.pow(rl, 1.15) * (0.55 + 0.45 * rg)) + m * rg * 6 * (vn(wx / 46 + 3, wz / 46 + 11) - 0.5) * 2 + m * 1.6 * (vn(wx / 16 + 8, wz / 16 + 1) - 0.5) * 2; }
-    return h;
+    if(d <= 0) return -60 * sm(0, 380, -d) * (0.6 + 0.4 * vn(x / 300 + 1, z / 300 + 5)) - 1.2 * sm(0, 24, -d);
+    if(isLake(x, z)) return -(1.6 + 3.5 * vn(x / 90 + 2, z / 90 + 4));
+    const E = gridAt(LD.E, x, z, 0.1, 0), amp = Math.min(3.2, 0.5 + 0.02 * E), h = E + amp * ((vn(x / 55 + 4, z / 55 + 2) - 0.5) * 1.6 + (vn(x / 17 + 8, z / 17 + 1) - 0.5) * 0.7) * sm(6, 40, d);
+    return Math.max(h, 0.05 + 12 * Math.pow(sm(0, 150, d), 1.1) * 0.25);
   }
-    /* BETA: western hamlets at the picture's named places + dirt trails between them (deterministic, pure — every client and worker builds the same). */
-  const NOTOWN = /Lake|Mount|Slough|Bay|Keys|Airport|Boomtown|Quarry|Sands$|Beach/;
-  const PLAT = (x, z, m) => Math.abs(x - 450) < 1500 + (m || 0) && Math.abs(z) < 560 + (m || 0);
-  const okSite = (x, z) => { const h = landRaw(x, z); return h > 3 && h < 95 && slope(x, z) < 0.09 && !PLAT(x, z, 60); };
-  let TWN = null, TRL = null;
-  function towns(){
-    if(TWN) return TWN; TWN = [];
-    LD.regions.forEach((r, ri) => { if(r.k !== 'place' || NOTOWN.test(r.n)) return; let c = null;
-      for(let k = 0; k < 40 && !c; k++){ const a = hh(ri, 900 + k) * 6.283, d = k === 0 ? 0 : Math.sqrt(hh(ri, 950 + k)) * r.r * 0.8, x = r.x + Math.cos(a) * d, z = r.z + Math.sin(a) * d; if(okSite(x, z) && okSite(x + 30, z) && okSite(x - 30, z)) c = { x, z }; }
-      if(c) TWN.push({ n: r.n, x: c.x, z: c.z, r: r.r, i: ri }); });
-    return TWN;
-  }
-  function hamlets(LM){
-    const KINDS = ['saloon', 'cabin', 'barn', 'church', 'watertower', 'cabin', 'windmill', 'cabin', 'saloon', 'barn'];
-    towns().forEach(t => { const th = hh(t.i, 11) * Math.PI, ux = Math.cos(th), uz = Math.sin(th), n = Math.max(3, Math.min(6, Math.round(t.r / 90))); let placed = 0;
-      for(let q = 0; q < n * 2 + 2 && placed < n * 2; q++){ const i = Math.floor(q / 2) - Math.floor(n / 2), side = q % 2 ? 1 : -1, along = i * 15 + (hh(t.i, 20 + q) - 0.5) * 4, off = side * (8.5 + hh(t.i, 40 + q) * 2.5), x = t.x + ux * along - uz * off, z = t.z + uz * along + ux * off;
-        if(!okSite(x, z)) continue; if(LM.some(m => Math.hypot(m.x - x, m.z - z) < 11)) continue; const type = KINDS[(q + t.i) % KINDS.length];
-        LM.push({ type, x, z, y: landRaw(x, z), yaw: Math.atan2(uz, ux) + (side > 0 ? -Math.PI / 2 : Math.PI / 2), town: t.n }); placed++; }
-      if(t.n === 'Hangtown' || t.n === 'Cactus Flats') { const x = t.x + ux * 60, z = t.z + uz * 60; if(okSite(x, z) && !LM.some(m => Math.hypot(m.x - x, m.z - z) < 11)) LM.push({ type: 'derrick', x, z, y: landRaw(x, z), yaw: 0, town: t.n }); } });
-    LD.regions.forEach((r, ri) => { if(!/Quarry|Springs/.test(r.n)) return; for(let k = 0; k < 4; k++){ const a = hh(ri, 300 + k) * 6.283, d = 30 + hh(ri, 310 + k) * 160, x = r.x + Math.cos(a) * d, z = r.z + Math.sin(a) * d; if(okSite(x, z) && !LM.some(m => Math.hypot(m.x - x, m.z - z) < 24)) LM.push({ type: 'derrick', x, z, y: landRaw(x, z), yaw: a, town: r.n }); } });
-    return LM;
-  }
-  function trails(){
-    if(TRL) return TRL; TRL = []; if(!BETA) return TRL; const N = towns().map(t => ({ x: t.x, z: t.z })); N.push({ x: 450, z: -640 }, { x: 450, z: 640 }, { x: 1900, z: 0 }, { x: -1000, z: 0 });      // the city's own edges are the hubs
-    towns().forEach(t => { const th = hh(t.i, 11) * Math.PI, ux = Math.cos(th), uz = Math.sin(th), run = []; for(let a = -80; a <= 80; a += 16){ const x = t.x + ux * a, z = t.z + uz * a; if(landRaw(x, z) > 2 && !PLAT(x, z, 0)) run.push([x, z]); else if(run.length > 2){ TRL.push(run.slice()); run.length = 0; } else run.length = 0; } if(run.length > 2) TRL.push(run); });      // every town's main street (the buildings face it)
-    const seen = new Set(), edges = [];
-    N.forEach((a, ia) => { N.map((b, ib) => ({ ib, d: Math.hypot(a.x - b.x, a.z - b.z) })).filter(e => e.ib !== ia).sort((u, v) => u.d - v.d).slice(0, 2).forEach(e => { const key = Math.min(ia, e.ib) + '-' + Math.max(ia, e.ib); if(!seen.has(key) && e.d < 3600){ seen.add(key); edges.push([a, N[e.ib]]); } }); });
-    edges.forEach(([a, b]) => { const len = Math.hypot(b.x - a.x, b.z - a.z), steps = Math.max(2, Math.round(len / 18)); let run = [], bad = 0; const runs = [];
-      for(let k = 0; k <= steps; k++){ const t = k / steps, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t, h = landRaw(x, z), ok = h > 2 && h < 140 && slope(x, z) < 0.32 && !PLAT(x, z, 0);
-        if(ok) run.push([x, z]); else { bad++; if(run.length > 2) runs.push(run); run = []; } }
-      if(run.length > 2) runs.push(run); if(bad / (steps + 1) < 0.3) runs.forEach(r => TRL.push(r)); });
-    return TRL;
-  }
-
   /* the road network levels the ground along itself (cut and fill) so every road sits on a proper platform; bridges and open water are left alone */
   let RDM;
   function roadsMod(){ if(RDM !== undefined) return RDM; RDM = null; try{ RDM = GL.RWRoads || (typeof module === 'object' && module.exports ? require('./roads.js') : null); }catch(e){ RDM = null; } if(RDM && RDM.init) RDM.init(landBetaRaw); return RDM; }
   function landBeta(x, z){
-    const h = landBetaRaw(x, z); if(h < -0.3) return h; const R = roadsMod(); if(!R) return h; const c = R.corridor(x, z); if(!c || c.br) return h;
-    const w = 1 - sm(c.hw + 1.5, c.hw + 14, c.d); return w > 0 ? h + (c.h - 0.02 - h) * w : h;
+    const h = landBetaRaw(x, z); if(h < -0.3) return h; const R = roadsMod(); if(!R) return h; const c = R.corridor(x, z, true); if(!c) return h;
+    const w = 1 - sm(c.hw + 1.2, c.hw + 9 + 0.25 * c.hw, c.d); return w > 0 ? h + (c.h - 0.02 - h) * w : h;
   }
-
-  /* BETA: where a player appears — on the lowland road nearest the middle of the big city on the east side, facing along it */
+  /* where a player appears: on the lowland road nearest the middle of the big city on the east side, facing along it */
   let SPN = null;
   function spawn(){
-    if(SPN) return SPN; const R = roadsMod(); let best = null, bd = 1e12; const TX = 590, TZ = -440;
-    if(R && R.EDGES) R.EDGES.forEach(e => { if(e.cls < 1) return; for(let i = 2; i < e.n - 2; i++){ if(e.BR[i]) continue; const h = e.H[i]; if(h < 3 || h > 60) continue; const d = Math.hypot(e.X[i] - TX, e.Z[i] - TZ); if(d < bd){ bd = d; best = { e, i }; } } });
-    if(best){ const e = best.e, k = best.i; SPN = { x: e.X[k] + e.TZ[k] * 3, z: e.Z[k] - e.TX[k] * 3, yaw: Math.atan2(e.TX[k], -e.TZ[k]) }; } else SPN = { x: 0, z: 0, yaw: 0 };
+    if(SPN) return SPN; const R = roadsMod(); let best = null, bd = 1e12; const TX = 1500, TZ = 700;
+    if(R && R.EDGES) R.EDGES.forEach(e => { if(e.w < 11) return; for(let i = 2; i < e.n - 2; i++){ if(e.BR[i]) continue; const h = e.H[i]; if(h < 2 || h > 60) continue; const d = Math.hypot(e.X[i] - TX, e.Z[i] - TZ); if(d < bd){ bd = d; best = { e, i }; } } });
+    if(best){ const e = best.e, k = best.i; SPN = { x: e.X[k] + e.TZ[k] * (e.hw * 0.5), z: e.Z[k] - e.TX[k] * (e.hw * 0.5), yaw: Math.atan2(e.TX[k], -e.TZ[k]) }; } else SPN = { x: 0, z: 0, yaw: 0 };
     return SPN;
   }
   const field = LD ? ((x, z) => Math.max(-0.14, Math.min(0.56, coastD(x, z) / 3500))) : fieldOld, landRaw = LD ? landBeta : landOld, BETA = !!LD;
@@ -138,8 +99,6 @@
   function landmarks(){
     if(LM) return LM; LM = [];
     if(BETA) return LM;                                                                             // the empty Westnida map: no landmarks yet
-    if(BETA){ let peak = null; for(let x = LD.ox; x < LD.ox + LD.nx * LD.cell; x += 64) for(let z = LD.oz; z < LD.oz + LD.nz * LD.cell; z += 64){ const h = landRaw(x, z), sc = h - 260 * slope(x, z); if(!peak || sc > peak.sc) peak = { x, z, h, sc }; } LM.push({ type: 'mast', x: peak.x, z: peak.z, y: peak.h });
-      let n = 0; for(let k = 0; k < 6000 && n < 12; k++){ const x = LD.ox + hh(k, 77) * LD.nx * LD.cell, z = LD.oz + hh(k, 91) * LD.nz * LD.cell, h = landRaw(x, z); if(h < 22 || h > 90 || slope(x, z) > 0.07 || Math.hypot(x - 450, z) < 2500) continue; if(LM.some(m => m.type === 'cabin' && Math.hypot(m.x - x, m.z - z) < 120)) continue; LM.push({ type: 'cabin', x, z, y: h, yaw: Math.PI / 4 }); n++; } return hamlets(LM); }
     const CX = 150, CZ = -1700;
     let best = null; for(let a = -80; a <= 10; a += 1.5){ const r = a * Math.PI / 180; let rr = 600; while(rr < 4200 && landRaw(CX + Math.cos(r) * rr, CZ + Math.sin(r) * rr * 0.85) > 0.5) rr += 8; if(!best || rr > best.rr) best = { rr, r }; }
     { const x = CX + Math.cos(best.r) * (best.rr - 34), z = CZ + Math.sin(best.r) * (best.rr - 34) * 0.85; LM.push({ type: 'lighthouse', x, z, y: land(x, z) }); }
@@ -147,5 +106,5 @@
     let n = 0; for(let k = 0; k < 4000 && n < 9; k++){ const x = -2000 + hh(k, 77) * 4000, z = -1900 + hh(k, 91) * 1900, h = landRaw(x, z); if(h < 26 || h > 80 || slope(x, z) > 0.07) continue; if(LM.some(m => m.type === 'cabin' && Math.hypot(m.x - x, m.z - z) < 90)) continue; LM.push({ type: 'cabin', x, z, y: h, yaw: Math.PI / 4 }); n++; }
     return LM;
   }
-  return { setup, height, land, isWater, depth, slope, nat, vn, hh, sm, rwy, RWY, TAXI, SEA, field, spineDist, ridge, pier, onPier, landmarks, beta: BETA, spawn: () => BETA ? spawn() : null, roadsMod: () => BETA ? roadsMod() : null, trails, towns: () => BETA ? towns() : [] };
+  return { setup, height, land, isWater, depth, slope, nat, vn, hh, sm, rwy, RWY, TAXI, SEA, field, spineDist, ridge, pier, onPier, landmarks, beta: BETA, rawLand: (x, z) => BETA ? landBetaRaw(x, z) : landOld(x, z), spawn: () => BETA ? spawn() : null, roadsMod: () => BETA ? roadsMod() : null };
 });

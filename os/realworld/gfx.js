@@ -326,6 +326,7 @@ precision mediump float; in vec2 vUV; uniform sampler2D uTex; out vec4 oCol; voi
     G.startWorld = function(){ gl.useProgram(pW); gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.uniformMatrix4fv(pW.u.uVP, false, G.vp); setEnv(pW); curW = true; };
     G.visible = function(h, x0, z0, x1, z1, pad){ pad = pad || 0; const y0 = h.minY - 2, y1 = h.maxY + 2; for(let i = 0; i < 6; i++){ const p = G.planes[i]; if(p[0] * (p[0] > 0 ? x1 + pad : x0 - pad) + p[1] * (p[1] > 0 ? y1 : y0) + p[2] * (p[2] > 0 ? z1 + pad : z0 - pad) + p[3] < 0) return false; } return true; };
     /* fade: 1 = solid; dir 1 = this mesh is appearing, 0 = it is the old mesh disappearing (the two dither complementarily) */
+    G.drawBack = function(h, fade, dir){ gl.depthMask(false); G.draw(h, fade, dir); gl.depthMask(true); };       // a backdrop (the BETA map's sea): drawn first, writes no depth, so far land at any distance always draws over it
     G.draw = function(h, fade, dir){ gl.uniform1f(pW.u.uFade, fade == null ? 1 : fade); gl.uniform1f(pW.u.uFadeDir, dir ? 1 : 0); gl.bindVertexArray(h.vao); gl.drawElements(gl.TRIANGLES, h.ni, h.type, 0); G.tris += h.ni / 3; G.calls++; };
     /* ---- actors ---- */
     const AM = actorMeshes(), meshes = {};
