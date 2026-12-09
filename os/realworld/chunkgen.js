@@ -232,7 +232,7 @@
       if(lod > 0) return;
       for(const a of j.arms){ if(a.cls < 1 || a.hw < 3) continue; const nxv = -a.dz, nzv = a.dx, sh = a.hw < 4.5 ? 0.9 : a.hw < 7.5 ? 1.6 : 2.6, q = (al, off, up) => Y(j.x + a.dx * al + nxv * off, j.z + a.dz * al + nzv * off, up);
         const st = a.r + 0.7; mb.quad(q(st, 0.2, 0.02), q(st + 0.45, 0.2, 0.02), q(st + 0.45, a.hw - sh, 0.02), q(st, a.hw - sh, 0.02), [0, 1, 0], R_WHT);          // stop line across the incoming lanes (right-hand traffic)
-        if(a.hw >= 3.4){ for(let off = -a.hw + 1.0; off < a.hw - 0.8; off += 1.2) mb.quad(q(st + 1.6, off, 0.02), q(st + 3.8, off, 0.02), q(st + 3.8, off + 0.55, 0.02), q(st + 1.6, off + 0.55, 0.02), [0, 1, 0], R_WHT); } }          // zebra crossing
+        if(a.cls >= 2 && a.hw >= 3.4){ for(let off = -a.hw + 1.0; off < a.hw - 0.8; off += 1.2) mb.quad(q(st + 1.6, off, 0.02), q(st + 3.8, off, 0.02), q(st + 3.8, off + 0.55, 0.02), q(st + 1.6, off + 0.55, 0.02), [0, 1, 0], R_WHT); } }          // zebra crossing
     });
   }
   function build(cx, cz, lod, nh){

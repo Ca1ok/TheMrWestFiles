@@ -140,7 +140,8 @@
     for(const b of B) for(let q = 0; q < b.n; q++){ const i = Math.floor(b.X[q] / LAT), j = Math.floor(b.Z[q] / LAT); add(i, j); add(i + 1, j); add(i, j + 1); add(i + 1, j + 1); }
     const N = ci.length, val = new Float32Array(N), RT = new Int32Array(N).fill(-1), UP = new Int32Array(N).fill(-1);
     for(let k = 0; k < N; k++){ val[k] = fin(ci[k], cj[k]); const r = idx.get(latKey(ci[k] + 1, cj[k])), u = idx.get(latKey(ci[k], cj[k] + 1)); if(r !== undefined) RT[k] = r; if(u !== undefined) UP[k] = u; }
-    const lim = 0.09 * LAT; for(let it = 0; it < 70; it++){ const rev = it & 1; for(let q = 0; q < N; q++){ const k = rev ? N - 1 - q : q; for(let t = 0; t < 2; t++){ const o = t ? UP[k] : RT[k]; if(o < 0) continue; const d = val[o] - val[k]; if(d > lim || d < -lim){ const ex = (Math.abs(d) - lim) / 2 * Math.sign(d); val[o] -= ex; val[k] += ex; } } } }
+    const ini = Float32Array.from(val), DEV = 3.5, lim = 0.09 * LAT;                       // grade-limited, but never more than DEV metres away from the real ground (on a steep mountain the road then follows the slope instead of floating hundreds of metres off it)
+    for(let it = 0; it < 70; it++){ const rev = it & 1; for(let q = 0; q < N; q++){ const k = rev ? N - 1 - q : q; for(let t = 0; t < 2; t++){ const o = t ? UP[k] : RT[k]; if(o < 0) continue; const d = val[o] - val[k]; if(d > lim || d < -lim){ const ex = (Math.abs(d) - lim) / 2 * Math.sign(d); val[o] -= ex; val[k] += ex; } } } for(let k = 0; k < N; k++){ const lo = ini[k] - DEV, hi = ini[k] + DEV; if(val[k] < lo) val[k] = lo; else if(val[k] > hi) val[k] = hi; } }
     SOLV = { idx, val };
   }
   const solved = (i, j) => { const k = SOLV.idx.get(latKey(i, j)); return k === undefined ? fin(i, j) : SOLV.val[k]; };
@@ -156,7 +157,6 @@
       const H = new Float32Array(n), dw = new Float32Array(n).fill(99);
       for(let i = 0; i < n; i++) if(dk[i]) dw[i] = 0; for(let i = 1; i < n; i++) dw[i] = Math.min(dw[i], dw[i - 1] + 1); for(let i = n - 2; i >= 0; i--) dw[i] = Math.min(dw[i], dw[i + 1] + 1);
       for(let i = 0; i < n; i++){ const sg = shared(X[i], Z[i]); H[i] = dk[i] ? DECK : dw[i] < 5 ? sg + (DECK - sg) * (1 - sm(0, 5, dw[i])) : sg; }          // dry land: THE shared road surface; water: a deck with graded approaches
-      { const GM = 0.14; for(let pass = 0; pass < 2; pass++){ for(let i = 1; i < n; i++){ const l = GM * (Math.hypot(X[i] - X[i - 1], Z[i] - Z[i - 1]) || 1); H[i] = Math.max(H[i - 1] - l, Math.min(H[i - 1] + l, H[i])); } for(let i = n - 2; i >= 0; i--){ const l = GM * (Math.hypot(X[i + 1] - X[i], Z[i + 1] - Z[i]) || 1); H[i] = Math.max(H[i + 1] - l, Math.min(H[i + 1] + l, H[i])); } } }          // only real cliffs (sea cliffs, quarry walls) ever need this
       if(b.rwy){ let s0 = 0; for(let i = 0; i < n; i++) s0 += raw[i]; const lv = Math.max(2.6, s0 / n); for(let i = 0; i < n; i++) H[i] = lv; }           // a runway is perfectly level and never a bridge
       const g = b.rwy ? { w, hw: w / 2, lanes: 0, lw: 0, med: 0, sh: 0, barrier: false, cls: 5, path: false, rwy: true, walk: 0 } : geoOf(w);
       const edge = Object.assign({ id: b.id, n, X, Z, H, TX: new Float32Array(n), TZ: new Float32Array(n), BR: new Uint8Array(n), PAD: new Uint8Array(n), W: new Float32Array(n).fill(w), cream: b.cream, raw, wet, x0: 1e9, z0: 1e9, x1: -1e9, z1: -1e9, nodes: b.nodes, snapTo: b.snapTo, geo: g }, g);
@@ -229,14 +229,16 @@
       for(const m of nd.mem){ const e = EDGES[m.e]; if(e.rwy){ bad = true; break; } const s = m.s, i = clamp(Math.floor(s), 0, e.n - 2), t = s - i; if(e.BR[i] || e.BR[i + 1] || e.wet[i] || e.wet[i + 1]){ bad = true; break; }
         let tx = e.TX[i] + (e.TX[i + 1] - e.TX[i]) * t, tz = e.TZ[i] + (e.TZ[i + 1] - e.TZ[i]) * t; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl; const hw = (e.W[i] + (e.W[i + 1] - e.W[i]) * t) / 2, add = sg => arms.push({ e: e.id, s, sign: sg, dx: tx * sg, dz: tz * sg, hw, cls: e.cls });
         if(s < 0.6) add(1); else if(s > e.n - 1.6) add(-1); else { add(1); add(-1); } }
-      if(bad || arms.length < 3) continue; arms.sort((a, b) => Math.atan2(a.dz, a.dx) - Math.atan2(b.dz, b.dx)); const N = arms.length;
+      if(bad || arms.length < 3) continue; { const thr = arms.find(a => arms.some(b => b !== a && b.e === a.e && b.sign !== a.sign)); if(thr && thr.hw >= 8 && arms.every(o => o.e === thr.e || o.hw <= 0.62 * thr.hw)){                     // a small road meeting a much wider through road just ENDS at its edge: the big road stays one continuous ribbon
+          for(const o of arms){ if(o.e === thr.e) continue; const sinT = Math.max(0.45, Math.abs(o.dx * thr.dz - o.dz * thr.dx)), d = Math.max(0, thr.hw / sinT - 0.3), e = EDGES[o.e]; e.cuts.push(o.sign > 0 ? [o.s, walkS(e, o.s, 1, d)] : [walkS(e, o.s, -1, d), o.s]); } continue; } }
+      arms.sort((a, b) => Math.atan2(a.dz, a.dx) - Math.atan2(b.dz, b.dx)); const N = arms.length;
       let tight = false; for(let k = 0; k < N; k++){ const a = arms[k], b = arms[(k + 1) % N]; if(a.dx * b.dx + a.dz * b.dz > 0.94){ tight = true; break; } } if(tight) continue;                 // two arms in nearly the same direction: no clean polygon, leave as plain roads
       arms.forEach(a => { a.nx = -a.dz; a.nz = a.dx; a.r = Math.max(5, a.hw * 0.5 + 3); });
       const corners = []; for(let k = 0; k < N; k++){ const a = arms[k], b = arms[(k + 1) % N], cr = a.dx * b.dz - a.dz * b.dx; let c = { fillet: false };
-        if(cr > 0.1){ const rx = -(a.nx * a.hw + b.nx * b.hw), rz = -(a.nz * a.hw + b.nz * b.hw), u = (rx * b.dz - rz * b.dx) / cr, v = (rx * a.dz - rz * a.dx) / cr;
-          if(u > 0.2 && v > 0.2){ const phi = Math.acos(clamp(a.dx * b.dx + a.dz * b.dz, -1, 1)), Rf = clamp(0.55 * Math.min(a.hw, b.hw) + 2.5, 3, 7), tl = clamp(Rf / Math.tan(phi / 2), 1.2, 16); c = { fillet: true, u, v, tl }; a.r = Math.max(a.r, u + tl + 0.8); b.r = Math.max(b.r, v + tl + 0.8); } }
+        if(cr > 0.5){ const rx = -(a.nx * a.hw + b.nx * b.hw), rz = -(a.nz * a.hw + b.nz * b.hw), u = (rx * b.dz - rz * b.dx) / cr, v = (rx * a.dz - rz * a.dx) / cr;
+          if(u > 0.2 && v > 0.2 && u < 16 && v < 16){ const phi = Math.acos(clamp(a.dx * b.dx + a.dz * b.dz, -1, 1)), Rf = clamp(0.55 * Math.min(a.hw, b.hw) + 2.5, 3, 7), tl = clamp(Rf / Math.tan(phi / 2), 1.2, 16); c = { fillet: true, u, v, tl }; a.r = Math.max(a.r, u + tl + 0.8); b.r = Math.max(b.r, v + tl + 0.8); } }
         corners.push(c); }
-      let ok = true; arms.forEach(a => { if(a.r > 34) ok = false; }); if(!ok) continue;
+      arms.forEach(a => { a.r = Math.min(a.r, 26); });
       const cx = nd.x, cz = nd.z, pts = [];
       for(let k = 0; k < N; k++){ const a = arms[k], b = arms[(k + 1) % N], c = corners[k];
         pts.push(cx - a.nx * a.hw + a.dx * a.r, cz - a.nz * a.hw + a.dz * a.r, cx + a.nx * a.hw + a.dx * a.r, cz + a.nz * a.hw + a.dz * a.r);
