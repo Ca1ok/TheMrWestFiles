@@ -117,17 +117,46 @@
   }
 
   /* ---------------- init ---------------- */
+
+  /* THE SHARED ROAD SURFACE. Road height is a function of POSITION, not something stored per road: a smoothed copy of the ground on a 12 m lattice (two 1-2-1 blurs of the real land height, values memoised).
+   * Every road that passes the same spot therefore has exactly the same height there — junctions, forks, doubled lanes and crossings can never end up at different levels, and no solver is needed.
+   * Only two things lift a road off this surface: a bridge deck over water, and the deck of an overpass (a smooth ramp-plateau-ramp over the road beneath). */
+  const LAT = 12; let RAWF = null, L1 = null, L2 = null;
+  const latKey = (i, j) => (i + 100000) * 200003 + (j + 100000);
+  const rawL = (i, j) => { const k = latKey(i, j); let v = L0.get(k); if(v === undefined){ v = Math.max(RAWF(i * LAT, j * LAT), 0.9); L0.set(k, v); } return v; };
+  let L0 = new Map();
+  const blur = (get, i, j) => (get(i - 1, j - 1) + 2 * get(i, j - 1) + get(i + 1, j - 1) + 2 * get(i - 1, j) + 4 * get(i, j) + 2 * get(i + 1, j) + get(i - 1, j + 1) + 2 * get(i, j + 1) + get(i + 1, j + 1)) / 16;
+  const s1 = (i, j) => { const k = latKey(i, j); let v = L1.get(k); if(v === undefined){ v = blur(rawL, i, j); L1.set(k, v); } return v; };
+  const s2 = (i, j) => { const k = latKey(i, j); let v = L2.get(k); if(v === undefined){ v = blur(s1, i, j); L2.set(k, v); } return v; };
+  let L3 = null, L4 = null, LF = null;
+  const s3 = (i, j) => { const k = latKey(i, j); let v = L3.get(k); if(v === undefined){ v = blur(s2, i, j); L3.set(k, v); } return v; };
+  const s4 = (i, j) => { const k = latKey(i, j); let v = L4.get(k); if(v === undefined){ v = blur(s3, i, j); L4.set(k, v); } return v; };
+  /* on steep ground the surface is smoothed much more (a road cuts across a slope instead of climbing every bump) — still a pure function of position */
+  const fin = (i, j) => { const k = latKey(i, j); let v = LF.get(k); if(v === undefined){ const g = Math.hypot(s2(i + 1, j) - s2(i - 1, j), s2(i, j + 1) - s2(i, j - 1)) / (2 * LAT), a = sm(0.07, 0.2, g); v = s2(i, j) * (1 - a) + s4(i, j) * a; LF.set(k, v); } return v; };
+  /* the lattice cells under the road network are then made GRADE-LIMITED as a 2D field (neighbouring cells may differ by at most 9 % of the cell size, corrections shared symmetrically), so the surface itself can never be steeper than ~12 % in any direction — and it is still one surface for every road */
+  let SOLV = null;
+  function buildField(B){
+    const idx = new Map(), ci = [], cj = [], add = (i, j) => { const k = latKey(i, j); if(!idx.has(k)){ idx.set(k, ci.length); ci.push(i); cj.push(j); } };
+    for(const b of B) for(let q = 0; q < b.n; q++){ const i = Math.floor(b.X[q] / LAT), j = Math.floor(b.Z[q] / LAT); add(i, j); add(i + 1, j); add(i, j + 1); add(i + 1, j + 1); }
+    const N = ci.length, val = new Float32Array(N), RT = new Int32Array(N).fill(-1), UP = new Int32Array(N).fill(-1);
+    for(let k = 0; k < N; k++){ val[k] = fin(ci[k], cj[k]); const r = idx.get(latKey(ci[k] + 1, cj[k])), u = idx.get(latKey(ci[k], cj[k] + 1)); if(r !== undefined) RT[k] = r; if(u !== undefined) UP[k] = u; }
+    const lim = 0.09 * LAT; for(let it = 0; it < 70; it++){ const rev = it & 1; for(let q = 0; q < N; q++){ const k = rev ? N - 1 - q : q; for(let t = 0; t < 2; t++){ const o = t ? UP[k] : RT[k]; if(o < 0) continue; const d = val[o] - val[k]; if(d > lim || d < -lim){ const ex = (Math.abs(d) - lim) / 2 * Math.sign(d); val[o] -= ex; val[k] += ex; } } } }
+    SOLV = { idx, val };
+  }
+  const solved = (i, j) => { const k = SOLV.idx.get(latKey(i, j)); return k === undefined ? fin(i, j) : SOLV.val[k]; };
+  function shared(x, z){ const fx = x / LAT, fz = z / LAT, i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j; return (solved(i, j) * (1 - u) + solved(i + 1, j) * u) * (1 - v) + (solved(i, j + 1) * (1 - u) + solved(i + 1, j + 1) * u) * v; }
   function init(rawH){
+    RAWF = rawH; L0 = new Map(); L1 = new Map(); L2 = new Map(); L3 = new Map(); L4 = new Map(); LF = new Map();
     if(EDGES) return EDGES; const D = dataOf(); EDGES = []; GRID = new Map(); NODES = []; if(!D || !D.rm) return EDGES;
-    const B = trace(D); NODES = snap(B);
+    const B = trace(D); NODES = snap(B); buildField(B);
     for(const b of B){
       const n = b.n, w = b.w, X = Float32Array.from(b.X), Z = Float32Array.from(b.Z), raw = new Float32Array(n), h0 = new Float32Array(n), wet = new Uint8Array(n);
       for(let i = 0; i < n; i++){ raw[i] = rawH(X[i], Z[i]); wet[i] = raw[i] < 0.9 ? 1 : 0; h0[i] = wet[i] ? DECK : raw[i]; }
-      const r1 = Math.min(w >= 15 ? 7 : 4, Math.floor(n / 3)), r2 = Math.min(w >= 15 ? 4 : 2, Math.floor(n / 4)); let H = smoothAvg(h0, r1); H = smoothAvg(H, r2);                                           // wide roads are smoother (long ramps)
-      const SL = new Float32Array(n), GM = w >= 15 ? 0.11 : 0.14; for(let i = 1; i < n; i++) SL[i] = GM * Math.hypot(X[i] - X[i - 1], Z[i] - Z[i - 1]);
-      const limit = A => { for(let i = 1; i < n; i++) A[i] = Math.max(A[i - 1] - SL[i], Math.min(A[i - 1] + SL[i], A[i])); for(let i = n - 2; i >= 0; i--) A[i] = Math.max(A[i + 1] - SL[i + 1], Math.min(A[i + 1] + SL[i + 1], A[i])); };
-      limit(H); for(let i = 0; i < n; i++) if(wet[i]) H[i] = Math.max(H[i], DECK - 0.9); limit(H);
-      if(!b.rwy) for(let k = 0; k < 3; k++){ const wgt = [0.95, 0.65, 0.3][k]; for(const i of [k, n - 1 - k]) if(!wet[i] && Math.abs(raw[i] - H[i]) < 6) H[i] = H[i] * (1 - wgt) + raw[i] * wgt; }          // a road's ends sit on the ground: two roads that meet start from the same height
+      const dk = Uint8Array.from(wet); for(let r = 0; r < 2; r++) for(let i = 1; i < n - 1; i++) if(dk[i] && !(dk[i - 1] && dk[i + 1])) dk[i] = 0;                 // runs of fewer than 3 wet samples are creek banks, not bridges (the 2 passes drop 1- and 2-sample runs)                  // a single wet sample is a creek bank, not a bridge
+      const H = new Float32Array(n), dw = new Float32Array(n).fill(99);
+      for(let i = 0; i < n; i++) if(dk[i]) dw[i] = 0; for(let i = 1; i < n; i++) dw[i] = Math.min(dw[i], dw[i - 1] + 1); for(let i = n - 2; i >= 0; i--) dw[i] = Math.min(dw[i], dw[i + 1] + 1);
+      for(let i = 0; i < n; i++){ const sg = shared(X[i], Z[i]); H[i] = dk[i] ? DECK : dw[i] < 5 ? sg + (DECK - sg) * (1 - sm(0, 5, dw[i])) : sg; }          // dry land: THE shared road surface; water: a deck with graded approaches
+      { const GM = 0.14; for(let pass = 0; pass < 2; pass++){ for(let i = 1; i < n; i++){ const l = GM * (Math.hypot(X[i] - X[i - 1], Z[i] - Z[i - 1]) || 1); H[i] = Math.max(H[i - 1] - l, Math.min(H[i - 1] + l, H[i])); } for(let i = n - 2; i >= 0; i--){ const l = GM * (Math.hypot(X[i + 1] - X[i], Z[i + 1] - Z[i]) || 1); H[i] = Math.max(H[i + 1] - l, Math.min(H[i + 1] + l, H[i])); } } }          // only real cliffs (sea cliffs, quarry walls) ever need this
       if(b.rwy){ let s0 = 0; for(let i = 0; i < n; i++) s0 += raw[i]; const lv = Math.max(2.6, s0 / n); for(let i = 0; i < n; i++) H[i] = lv; }           // a runway is perfectly level and never a bridge
       const g = b.rwy ? { w, hw: w / 2, lanes: 0, lw: 0, med: 0, sh: 0, barrier: false, cls: 5, path: false, rwy: true, walk: 0 } : geoOf(w);
       const edge = Object.assign({ id: b.id, n, X, Z, H, TX: new Float32Array(n), TZ: new Float32Array(n), BR: new Uint8Array(n), PAD: new Uint8Array(n), W: new Float32Array(n).fill(w), cream: b.cream, raw, wet, x0: 1e9, z0: 1e9, x1: -1e9, z1: -1e9, nodes: b.nodes, snapTo: b.snapTo, geo: g }, g);
@@ -135,12 +164,10 @@
     }
     NODES.forEach(nd => nd.mem.forEach(m => { const e = EDGES[m.e]; if(m.s === 0 || m.s === e.n - 1) m.s = clamp(m.s, 0, e.n - 1); }));
     const cross = findCrossings(); OVERS = cross.sep.map(c => ({ u: c.U.id, l: c.L.id, su: c.sU, sl: c.sL, x: c.x, z: c.z }));
-    classifyNodes(); solveHeights(NODES, [], cross.sep);
     for(let pass = 0; pass < 3; pass++) for(const c of cross.sep){ const d = hAt(c.L, c.sL) + CLEAR - hAt(c.U, c.sU); if(d <= 0.15) continue; const plateau = c.hwL + 10 + c.U.w / 2, rl = clamp(d * 1.5 / 0.06, 40, 260), a = Math.max(0, Math.floor(c.sU - (plateau + rl) / SPACING) - 1), b = Math.min(c.U.n - 1, Math.ceil(c.sU + (plateau + rl) / SPACING) + 1);
       for(let i = a; i <= b; i++){ const f = 1 - sm(plateau, plateau + rl, Math.abs(i - c.sU) * SPACING); if(f > 0) c.U.H[i] += d * f; } }          // guarantee: every deck ends up CLEAR above the road beneath it
     widths(cross.flat); pads(cross.flat);
-    for(const e of EDGES){ if(e.rwy) continue; for(let it = 0; it < 80; it++){ let ch = 0; for(let q = 1; q < e.n; q++){ const b = it & 1 ? e.n - q : q, a = b - 1, lim = 0.16 * (Math.hypot(e.X[b] - e.X[a], e.Z[b] - e.Z[a]) || SPACING), d = e.H[b] - e.H[a]; if(Math.abs(d) > lim){ const ex = (Math.abs(d) - lim) / 2 * Math.sign(d); e.H[b] -= ex; e.H[a] += ex; ch = 1; } } if(!ch) break; } }          // last word: no cliffs
-    for(const e of EDGES){ for(let i = 0; i < e.n; i++) e.BR[i] = (e.wet[i] || (e.H[i] - e.raw[i]) > 2.6) && !e.rwy ? 1 : 0; if(e.rwy) continue;
+    for(const e of EDGES){ for(let i = 0; i < e.n; i++) e.BR[i] = (e.wet[i] || (e.H[i] - e.raw[i]) > 3.2) && !e.rwy ? 1 : 0; if(e.rwy) continue;
       for(let i = 1; i < e.n - 1; i++) if(!e.BR[i] && e.BR[i - 1] && e.BR[i + 1]) e.BR[i] = 1; }
     for(const c of cross.sep) for(const e of [c.U]){ const hl = Math.ceil(c.hwL / SPACING) + 2; for(let i = Math.max(0, Math.floor(c.sU) - hl); i <= Math.min(e.n - 1, Math.ceil(c.sU) + hl); i++) e.BR[i] = 1; }     // the deck over a crossing is always a bridge
     for(const e of EDGES){ for(let i = 0; i < e.n; i++){ e.x0 = Math.min(e.x0, e.X[i]); e.x1 = Math.max(e.x1, e.X[i]); e.z0 = Math.min(e.z0, e.Z[i]); e.z1 = Math.max(e.z1, e.Z[i]); } }
@@ -168,7 +195,8 @@
             const hi = rankOf(A) >= rankOf(Bq) ? A : Bq, lo = hi === A ? Bq : A, sHi = hi === A ? sA : sB, sLo = hi === A ? sB : sA, fw = hi.cls === 4 && lo.cls === 4, sepOK = hi.w >= 15 && (fw || lo.w < 15 || lo.w < hi.w - 1 || (hi.cream && !lo.cream));
             const hA = hAt(A, sA), hB = hAt(Bq, sB), bigGap = Math.abs(hA - hB) > 4;                       // roads whose ground differs by more than 4 m cannot meet at grade: one passes over the other
             if(sepOK || bigGap){ let U = bigGap ? (hA > hB ? A : Bq) : fw ? (A.id < Bq.id ? A : Bq) : hi; const pk = 'o' + key; let po = seen.get(pk); if(!po){ po = []; seen.set(pk, po); } const same = po.find(p => Math.hypot(p.x - px, p.z - pz) < 600); if(same && !bigGap) U = same.U === A.id ? A : Bq; else po.push({ x: px, z: pz, U: U.id });          // one road stays on top along a stretch where two roads keep crossing
-              const L = U === A ? Bq : A; sep.push({ U, L, sU: U === A ? sA : sB, sL: U === A ? sB : sA, hwL: L.w / 2, x: px, z: pz, cosA }); }          // the ground decides who is on top when it differs a lot, else the bigger road
+              const L = U === A ? Bq : A, sUc = U === A ? sA : sB, nearNode = !bigGap && U.nodes.some(id => { const nd = NODES[id]; const m = nd.mem.find(q => q.e === U.id); return nd.kind !== 'X' && m && Math.abs(m.s - sUc) < 4; });          // a crossing right next to a junction of the upper road is a junction complex, not an overpass: lifting would tear the junction apart
+              if(!nearNode) sep.push({ U, L, sU: U === A ? sA : sB, sL: U === A ? sB : sA, hwL: L.w / 2, x: px, z: pz, cosA }); else { const nd = { id: NODES.length, kind: 'X', x: px, z: pz, mem: [{ e: hi.id, s: hi === A ? sA : sB }, { e: lo.id, s: hi === A ? sB : sA }], major: hi.id, minor: lo.id, cosA }; NODES.push(nd); hi.nodes.push(nd.id); lo.nodes.push(nd.id); flat.push(nd); } }          // the ground decides who is on top when it differs a lot, else the bigger road
             else { const nd = { id: NODES.length, kind: 'X', x: px, z: pz, mem: [{ e: hi.id, s: sHi }, { e: lo.id, s: sLo }], major: hi.id, minor: lo.id, cosA }; NODES.push(nd); hi.nodes.push(nd.id); lo.nodes.push(nd.id); flat.push(nd); }
           } } } }
     NODES.forEach(nd => { if(nd.kind !== 'X') flat.push(nd); });
@@ -177,44 +205,6 @@
   }
 
   /* ---------------- 4. heights: every node owns one height; roads ramp to it ---------------- */
-  const spreadOf = nd => { let lo = 1e9, hi = -1e9; for(const m of nd.mem){ const h = hAt(EDGES[m.e], m.s); lo = Math.min(lo, h); hi = Math.max(hi, h); } return hi - lo; };
-  /* a junction whose roads sit at very different heights is not a junction (a ramp over a valley, a tracing error): it is left alone instead of dragging a road up a cliff */
-  function classifyNodes(){ for(const nd of NODES){ if(nd.mem.length < 2){ nd.skip = true; continue; } let lo = 1e9, hi = -1e9; for(const m of nd.mem){ const e = EDGES[m.e], r = Math.max(e.raw[clamp(Math.round(m.s), 0, e.n - 1)], 0); lo = Math.min(lo, r); hi = Math.max(hi, r); } nd.skip = hi - lo > (nd.kind === 'J' ? 8 : 3.5); } }        // judged on the GROUND under the junction, not on the (smoothed) road heights
-  /* Roads that run side by side (a fork, a doubled trace, a road hugging another) must share one height there, so the ground between them can never step: returns tie pairs */
-  function parallelTies(){
-    const SC = 16, grid = new Map(), K = (a, b) => a * 100003 + b, out = []; for(const e of EDGES){ if(e.rwy) continue; for(let i = 0; i < e.n; i++){ const k = K(Math.floor(e.X[i] / SC), Math.floor(e.Z[i] / SC)); let l = grid.get(k); if(!l){ l = []; grid.set(k, l); } l.push(e.id, i); } }
-    for(const A of EDGES){ if(A.rwy) continue;
-      for(let i = 0; i < A.n; i += 3){ const cx = Math.floor(A.X[i] / SC), cz = Math.floor(A.Z[i] / SC), seenE = new Set();
-        for(let a = cx - 2; a <= cx + 2; a++) for(let b = cz - 2; b <= cz + 2; b++){ const l = grid.get(K(a, b)); if(!l) continue; for(let q = 0; q < l.length; q += 2){ const O = EDGES[l[q]]; if(O.id <= A.id || seenE.has(O.id)) continue; const j = l[q + 1];
-          const d = Math.hypot(O.X[j] - A.X[i], O.Z[j] - A.Z[i]); if(d > (A.w + O.w) * 0.5 * 0.95 + 1) continue; if(Math.abs(O.TX[j] * A.TX[i] + O.TZ[j] * A.TZ[i]) < 0.88) continue; if(Math.abs(A.H[i] - O.H[j]) > 1.5) continue; seenE.add(O.id); out.push([A.id, i, O.id, j]); } } } }
-    return out;
-  }
-  /* THE HEIGHT SOLVE. One relaxation over the whole network (a "membrane" with pins):
-   *   · every sample is pulled back toward its own ground-following height (so roads stay on the land),
-   *   · neighbouring samples pull each other straight (so a correction is spread into a long smooth ramp instead of a step),
-   *   · every junction and every side-by-side overlap is a TIE: all its samples take one common height (the bigger road wins),
-   *   · an overpass is a lower bound: the upper road's deck must be CLEAR above the lower road's current surface, with a smooth plateau-and-ramp profile (<= 6 % grade),
-   * then the grade is limited (11 % wide roads, 14 % small ones), ties are re-applied and the bounds enforced last. */
-  function solveHeights(nodes, par, over){
-    const H0 = EDGES.map(e => Float32Array.from(e.H)), GL = EDGES.map(e => e.w >= 15 ? 0.11 : 0.14), WT = EDGES.map(e => e.rwy ? 1e9 : Math.pow(e.w, 3.2)), AL = 0.05, OM = 1.0;
-    const mk = (nd, g) => ({ nd, g, ge: Int32Array.from(g.map(x => x[0])), gi: Int32Array.from(g.map(x => x[1])), off: false }), ties = nodes.filter(nd => !nd.skip).map(nd => mk(nd, nd.mem.map(m => [m.e, clamp(Math.round(m.s), 0, EDGES[m.e].n - 1)]))).concat(par.map(p => mk(null, [[p[0], p[1]], [p[2], p[3]]])));
-    const HS = EDGES.map(e => e.H), TW = WT, tie = () => { for(let q = 0; q < ties.length; q++){ const t = ties[q]; if(t.off) continue; const ge = t.ge, gi = t.gi; let sw = 0, sh = 0; for(let k = 0; k < ge.length; k++){ const w = TW[ge[k]]; sw += w; sh += w * HS[ge[k]][gi[k]]; } const h = sh / sw; for(let k = 0; k < ge.length; k++) HS[ge[k]][gi[k]] = h; } };
-    const bounds = () => { for(const c of over){ const U = c.U, L = c.L, base = H0[U.id], i0 = clamp(Math.round(c.sU), 0, U.n - 1), need = Math.min(hAt(L, c.sL), H0[L.id][clamp(Math.round(c.sL), 0, L.n - 1)] + 9) + CLEAR, delta = Math.min(need - base[i0], 16); if(delta <= 0.02) continue;
-        const plateau = c.hwL + 10 + U.w / 2, rl = clamp(delta * 1.5 / 0.06, 50, 300), a = Math.max(0, Math.floor(c.sU - (plateau + rl) / SPACING) - 1), b = Math.min(U.n - 1, Math.ceil(c.sU + (plateau + rl) / SPACING) + 1);
-        for(let i = a; i <= b; i++){ const f = 1 - sm(plateau, plateau + rl, Math.abs(i - c.sU) * SPACING), lb = base[i] + delta * f; if(f > 0 && U.H[i] < lb) U.H[i] = lb; } } };
-    const membrane = e => { const H = e.H, h0 = H0[e.id], n = e.n; for(let pass = 0; pass < 2; pass++) for(let q = 0; q < n; q++){ const i = pass ? n - 1 - q : q, l = i > 0 ? H[i - 1] : H[i + 1], r = i < n - 1 ? H[i + 1] : H[i - 1]; H[i] += OM * ((AL * h0[i] + l + r) / (AL + 2) - H[i]); } };
-    const grade = e => { const H = e.H, g = GL[e.id]; for(let pass = 0; pass < 2; pass++) for(let q = 1; q < e.n; q++){ const b = pass ? e.n - q : q, a = b - 1, lim = g * (Math.hypot(e.X[b] - e.X[a], e.Z[b] - e.Z[a]) || SPACING), d = H[b] - H[a]; if(Math.abs(d) > lim){ const ex = (Math.abs(d) - lim) / 2 * Math.sign(d); H[b] -= ex; H[a] += ex; } } };
-    const run = () => { for(const e of EDGES) e.H.set(H0[e.id]); for(let it = 0; it < 150; it++){ for(const e of EDGES) if(!e.rwy) membrane(e); tie(); bounds(); } };
-    run();
-    /* repair: a tie that forces a ramp steeper than 17 % (a short connector between a deck and the ground, a tracing clash) is dropped and the network is solved again */
-    const steepAt = new Map(); for(const e of EDGES){ if(e.rwy) continue; for(let i = 1; i < e.n; i++){ const d = Math.hypot(e.X[i] - e.X[i - 1], e.Z[i] - e.Z[i - 1]) || SPACING; if(Math.abs(e.H[i] - e.H[i - 1]) / d > 0.22){ let m = steepAt.get(e.id); if(!m){ m = []; steepAt.set(e.id, m); } m.push(i); } } }
-    let dropped = 0; for(const t of ties){ for(const [e, i] of t.g){ const m = steepAt.get(e); if(m && m.some(k => Math.abs(k - i) <= 2)){ t.off = true; dropped++; if(t.nd) t.nd.rep = true; break; } } }
-    if(dropped) run();
-    for(let it = 0; it < 6; it++){ for(const e of EDGES) if(!e.rwy) grade(e); tie(); bounds(); }
-    /* junctions the relaxation could not tie without a steep ramp still MUST meet: the roads are pulled together locally (ramp length from the gap, <= ~9 %), the final grade cap spreads any rest */
-    for(let pass = 0; pass < 2; pass++) for(const nd of nodes){ if(!nd.rep) continue; let sw = 0, sh = 0; for(const m of nd.mem){ const e = EDGES[m.e], wt = WT[m.e]; sw += wt; sh += wt * hAt(e, m.s); } const tg = sh / sw;
-      for(const m of nd.mem){ const e = EDGES[m.e]; if(e.rwy) continue; const d = tg - hAt(e, m.s); if(Math.abs(d) < 0.01) continue; const L = clamp(Math.abs(d) * 1.5 / 0.09, 24, 160), a = Math.max(0, Math.floor(m.s - L / SPACING) - 1), b = Math.min(e.n - 1, Math.ceil(m.s + L / SPACING) + 1); for(let i = a; i <= b; i++){ const f = 1 - sm(0, L, Math.abs(i - m.s) * SPACING); if(f > 0) e.H[i] += d * f; } } }
-  }
   /* ---------------- 5. width: tapers between roads that continue into each other, flares + pads at side streets ---------------- */
   function widths(nodes){
     for(const nd of nodes){ if(nd.skip || nd.kind !== 'J' || nd.mem.length !== 2) continue; const a = EDGES[nd.mem[0].e], b = EDGES[nd.mem[1].e]; if(a.rwy || b.rwy) continue; const d = Math.abs(a.w - b.w); if(d < 0.6) continue; const nw = (a.w + b.w) / 2;
@@ -225,7 +215,7 @@
     for(const nd of nodes){ if(nd.skip || nd.kind === 'J') continue; const mj = EDGES[nd.kind === 'T' ? nd.through : nd.major], mn = EDGES[nd.kind === 'T' ? nd.branch : nd.minor]; if(mj.rwy || mn.rwy) continue; const sMn = nd.mem.find(m => m.e === mn.id).s, sMj = nd.mem.find(m => m.e === mj.id).s;
       const i0 = clamp(Math.floor(sMj), 0, mj.n - 1), tx = mj.TX[i0], tz = mj.TZ[i0], i1 = clamp(Math.round(sMn), 0, mn.n - 1), sinT = Math.max(0.4, Math.abs(mn.TX[i1] * tz - mn.TZ[i1] * tx)), hwJ = mj.W[i0] / 2 + 1.5, along = hwJ / sinT, fl = Math.min(2.5, mn.w * 0.25), reach = along + 20, hM = hAt(mj, sMj);
       for(let i = Math.max(0, Math.floor(sMn - reach / SPACING) - 1); i <= Math.min(mn.n - 1, Math.ceil(sMn + reach / SPACING) + 1); i++){ const dist = Math.abs(i - sMn) * SPACING; if(nd.kind === 'T' && ((sMn < 1 && i > sMn + reach / SPACING) || (sMn > mn.n - 2 && i < sMn - reach / SPACING))) continue;
-        if(dist <= along) mn.PAD[i] = 1; const f = 1 - sm(along - 2, reach, dist); FL[mn.id][i] = Math.max(FL[mn.id][i], 2 * fl * f); mn.H[i] += (hM - mn.H[i]) * f; } }                // the side street's pad lies exactly on the main road's surface and flares out into kerb returns
+        if(dist <= along) mn.PAD[i] = 1; const f = 1 - sm(along - 2, reach, dist); FL[mn.id][i] = Math.max(FL[mn.id][i], 2 * fl * f); if(Math.abs(hM - mn.H[i]) < 0.5) mn.H[i] += (hM - mn.H[i]) * f; } }                // the side street's pad lies exactly on the main road's surface and flares out into kerb returns
     for(const e of EDGES) for(let i = 0; i < e.n; i++) e.W[i] += FL[e.id][i];
   }
 
@@ -254,5 +244,5 @@
   }
   const frame = (e, i, off) => { const nx = -e.TZ[i], nz = e.TX[i]; return [e.X[i] + nx * off, e.H[i], e.Z[i] + nz * off]; };
   const near = (x0, z0, x1, z1) => EDGES ? EDGES.filter(e => e.x1 + e.hwMax > x0 && e.x0 - e.hwMax < x1 && e.z1 + e.hwMax > z0 && e.z0 - e.hwMax < z1) : [];
-  return { init, corridor, locate, frame, near, geoOf, get EDGES(){ return EDGES; }, get NODES(){ return NODES; }, get OVERPASSES(){ return OVERS; }, clearance: o => hAt(EDGES[o.u], o.su) - hAt(EDGES[o.l], o.sl), DECK, SPACING, CLEAR, GRADE, PLAT, ready: () => !!EDGES };
+  return { init, corridor, locate, surface: shared, frame, near, geoOf, get EDGES(){ return EDGES; }, get NODES(){ return NODES; }, get OVERPASSES(){ return OVERS; }, clearance: o => hAt(EDGES[o.u], o.su) - hAt(EDGES[o.l], o.sl), DECK, SPACING, CLEAR, GRADE, PLAT, ready: () => !!EDGES };
 });
