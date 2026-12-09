@@ -166,10 +166,14 @@
     const cross = findCrossings(); OVERS = cross.sep.map(c => ({ u: c.U.id, l: c.L.id, su: c.sU, sl: c.sL, x: c.x, z: c.z }));
     for(let pass = 0; pass < 3; pass++) for(const c of cross.sep){ const d = hAt(c.L, c.sL) + CLEAR - hAt(c.U, c.sU); if(d <= 0.15) continue; const plateau = c.hwL + 10 + c.U.w / 2, rl = clamp(d * 1.5 / 0.06, 40, 260), a = Math.max(0, Math.floor(c.sU - (plateau + rl) / SPACING) - 1), b = Math.min(c.U.n - 1, Math.ceil(c.sU + (plateau + rl) / SPACING) + 1);
       for(let i = a; i <= b; i++){ const f = 1 - sm(plateau, plateau + rl, Math.abs(i - c.sU) * SPACING); if(f > 0) c.U.H[i] += d * f; } }          // guarantee: every deck ends up CLEAR above the road beneath it
-    widths(cross.flat); pads(cross.flat);
+    for(const e of EDGES){ if(e.rwy) continue; const n = e.n; for(let i = 0; i < n; i++){ let R = 1e9; const a = Math.max(0, i - 2), b = Math.min(n - 1, i + 2); if(b - a >= 2){ const ax = e.X[a], az = e.Z[a], bx = e.X[i], bz = e.Z[i], cx = e.X[b], cz = e.Z[b], ab = Math.hypot(bx - ax, bz - az), bc = Math.hypot(cx - bx, cz - bz), ca = Math.hypot(ax - cx, az - cz), ar = Math.abs((bx - ax) * (cz - az) - (bz - az) * (cx - ax)) / 2; if(ar > 1e-3) R = ab * bc * ca / (4 * ar); } const cap = Math.max(3.4, R * 1.7); if(e.W[i] > cap) e.W[i] = cap; }
+      const len = n * SPACING; if(len < e.w * 4){ const cap = Math.max(3.4, len / 4); for(let i = 0; i < n; i++) e.W[i] = Math.min(e.W[i], cap); }
+      for(let pass = 0; pass < 2; pass++){ const o = Float32Array.from(e.W); for(let i = 1; i < n - 1; i++) e.W[i] = Math.min(o[i], 0.25 * o[i - 1] + 0.5 * o[i] + 0.25 * o[i + 1] + 0.01); } }          // a fat road cannot fold over its own bend (the pie-shaped discs)
+    widths(cross.flat);
     for(const e of EDGES){ for(let i = 0; i < e.n; i++) e.BR[i] = (e.wet[i] || (e.H[i] - e.raw[i]) > 3.2) && !e.rwy ? 1 : 0; if(e.rwy) continue;
       for(let i = 1; i < e.n - 1; i++) if(!e.BR[i] && e.BR[i - 1] && e.BR[i + 1]) e.BR[i] = 1; }
     for(const c of cross.sep) for(const e of [c.U]){ const hl = Math.ceil(c.hwL / SPACING) + 2; for(let i = Math.max(0, Math.floor(c.sU) - hl); i <= Math.min(e.n - 1, Math.ceil(c.sU) + hl); i++) e.BR[i] = 1; }     // the deck over a crossing is always a bridge
+    buildJunctions();
     for(const e of EDGES){ for(let i = 0; i < e.n; i++){ e.x0 = Math.min(e.x0, e.X[i]); e.x1 = Math.max(e.x1, e.X[i]); e.z0 = Math.min(e.z0, e.Z[i]); e.z1 = Math.max(e.z1, e.Z[i]); } }
     for(const e of EDGES){ let mx = 0; for(let i = 0; i < e.n; i++) mx = Math.max(mx, e.W[i]); e.hwMax = mx / 2; const reach = e.hwMax + 16, n = e.n, X = e.X, Z = e.Z;
       for(let i = 0; i < n - 1; i++){ const ax = Math.min(X[i], X[i + 1]) - reach, bx = Math.max(X[i], X[i + 1]) + reach, az = Math.min(Z[i], Z[i + 1]) - reach, bz = Math.max(Z[i], Z[i + 1]) + reach;
@@ -210,14 +214,41 @@
     for(const nd of nodes){ if(nd.skip || nd.kind !== 'J' || nd.mem.length !== 2) continue; const a = EDGES[nd.mem[0].e], b = EDGES[nd.mem[1].e]; if(a.rwy || b.rwy) continue; const d = Math.abs(a.w - b.w); if(d < 0.6) continue; const nw = (a.w + b.w) / 2;
       for(const m of nd.mem){ const e = EDGES[m.e], L = clamp(d * 7, 22, 80); for(let i = 0; i < e.n; i++){ const dist = Math.abs(i - m.s) * SPACING; if(dist >= L) continue; const f = 1 - sm(0, L, dist); e.W[i] = e.W[i] + (nw - e.W[i]) * f; } } }
   }
-  function pads(nodes){
-    const FL = EDGES.map(e => new Float32Array(e.n));
-    for(const nd of nodes){ if(nd.skip || nd.kind === 'J') continue; const mj = EDGES[nd.kind === 'T' ? nd.through : nd.major], mn = EDGES[nd.kind === 'T' ? nd.branch : nd.minor]; if(mj.rwy || mn.rwy) continue; const sMn = nd.mem.find(m => m.e === mn.id).s, sMj = nd.mem.find(m => m.e === mj.id).s;
-      const i0 = clamp(Math.floor(sMj), 0, mj.n - 1), tx = mj.TX[i0], tz = mj.TZ[i0], i1 = clamp(Math.round(sMn), 0, mn.n - 1), sinT = Math.max(0.4, Math.abs(mn.TX[i1] * tz - mn.TZ[i1] * tx)), hwJ = mj.W[i0] / 2 + 1.5, along = hwJ / sinT, fl = Math.min(2.5, mn.w * 0.25), reach = along + 20, hM = hAt(mj, sMj);
-      for(let i = Math.max(0, Math.floor(sMn - reach / SPACING) - 1); i <= Math.min(mn.n - 1, Math.ceil(sMn + reach / SPACING) + 1); i++){ const dist = Math.abs(i - sMn) * SPACING; if(nd.kind === 'T' && ((sMn < 1 && i > sMn + reach / SPACING) || (sMn > mn.n - 2 && i < sMn - reach / SPACING))) continue;
-        if(dist <= along) mn.PAD[i] = 1; const f = 1 - sm(along - 2, reach, dist); FL[mn.id][i] = Math.max(FL[mn.id][i], 2 * fl * f); if(Math.abs(hM - mn.H[i]) < 0.5) mn.H[i] += (hM - mn.H[i]) * f; } }                // the side street's pad lies exactly on the main road's surface and flares out into kerb returns
-    for(const e of EDGES) for(let i = 0; i < e.n; i++) e.W[i] += FL[e.id][i];
+  /* ---------------- 6. JUNCTIONS: real intersection geometry ----------------
+   * Every node with three or more arms (T, crossing, fork) becomes ONE intersection: the arms are cut back to a common boundary, and the gap is filled with a polygon whose corners are rounded kerb returns
+   * (a quadratic fillet between the edge lines of neighbouring arms). Arm lengths follow from the widths and the angles — a wide road meeting a narrow one, a sharp fork and a square crossing all get their own shape.
+   * Output: JUNCS = [{ id, x, z, cls, pts: [x, z, …] (boundary, counter-clockwise), arms: [{ e, sign, dx, dz, hw, r, cls }] }];  edge.cuts = [[sFrom, sTo], …] (sample ranges that the junction replaces). */
+  function walkS(e, s, sign, dist){ let cur = s, rem = dist; const X = e.X, Z = e.Z;
+    for(let guard = 0; guard < 200 && rem > 0; guard++){ const i0 = Math.floor(cur + 1e-9), i1 = Math.min(e.n - 2, Math.max(0, i0)), t = cur - i1, px = X[i1] + (X[i1 + 1] - X[i1]) * t, pz = Z[i1] + (Z[i1 + 1] - Z[i1]) * t, nxt = sign > 0 ? Math.floor(cur + 1e-9) + 1 : Math.ceil(cur - 1e-9) - 1; if(nxt < 0) return 0; if(nxt > e.n - 1) return e.n - 1;
+      const len = Math.hypot(X[nxt] - px, Z[nxt] - pz) || 1e-3; if(len >= rem) return cur + sign * (rem / len) * Math.abs(nxt - cur); rem -= len; cur = nxt; }
+    return clamp(cur, 0, e.n - 1); }
+  let JUNCS = [], JGRID = new Map();
+  function buildJunctions(){
+    JUNCS = []; JGRID = new Map(); EDGES.forEach(e => { e.cuts = []; });
+    for(const nd of NODES){ if(nd.mem.length < 2) continue; const arms = []; let bad = false;
+      for(const m of nd.mem){ const e = EDGES[m.e]; if(e.rwy){ bad = true; break; } const s = m.s, i = clamp(Math.floor(s), 0, e.n - 2), t = s - i; if(e.BR[i] || e.BR[i + 1] || e.wet[i] || e.wet[i + 1]){ bad = true; break; }
+        let tx = e.TX[i] + (e.TX[i + 1] - e.TX[i]) * t, tz = e.TZ[i] + (e.TZ[i + 1] - e.TZ[i]) * t; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl; const hw = (e.W[i] + (e.W[i + 1] - e.W[i]) * t) / 2, add = sg => arms.push({ e: e.id, s, sign: sg, dx: tx * sg, dz: tz * sg, hw, cls: e.cls });
+        if(s < 0.6) add(1); else if(s > e.n - 1.6) add(-1); else { add(1); add(-1); } }
+      if(bad || arms.length < 3) continue; arms.sort((a, b) => Math.atan2(a.dz, a.dx) - Math.atan2(b.dz, b.dx)); const N = arms.length;
+      let tight = false; for(let k = 0; k < N; k++){ const a = arms[k], b = arms[(k + 1) % N]; if(a.dx * b.dx + a.dz * b.dz > 0.94){ tight = true; break; } } if(tight) continue;                 // two arms in nearly the same direction: no clean polygon, leave as plain roads
+      arms.forEach(a => { a.nx = -a.dz; a.nz = a.dx; a.r = Math.max(5, a.hw * 0.5 + 3); });
+      const corners = []; for(let k = 0; k < N; k++){ const a = arms[k], b = arms[(k + 1) % N], cr = a.dx * b.dz - a.dz * b.dx; let c = { fillet: false };
+        if(cr > 0.1){ const rx = -(a.nx * a.hw + b.nx * b.hw), rz = -(a.nz * a.hw + b.nz * b.hw), u = (rx * b.dz - rz * b.dx) / cr, v = (rx * a.dz - rz * a.dx) / cr;
+          if(u > 0.2 && v > 0.2){ const phi = Math.acos(clamp(a.dx * b.dx + a.dz * b.dz, -1, 1)), Rf = clamp(0.55 * Math.min(a.hw, b.hw) + 2.5, 3, 7), tl = clamp(Rf / Math.tan(phi / 2), 1.2, 16); c = { fillet: true, u, v, tl }; a.r = Math.max(a.r, u + tl + 0.8); b.r = Math.max(b.r, v + tl + 0.8); } }
+        corners.push(c); }
+      let ok = true; arms.forEach(a => { if(a.r > 34) ok = false; }); if(!ok) continue;
+      const cx = nd.x, cz = nd.z, pts = [];
+      for(let k = 0; k < N; k++){ const a = arms[k], b = arms[(k + 1) % N], c = corners[k];
+        pts.push(cx - a.nx * a.hw + a.dx * a.r, cz - a.nz * a.hw + a.dz * a.r, cx + a.nx * a.hw + a.dx * a.r, cz + a.nz * a.hw + a.dz * a.r);
+        if(c.fillet){ const ax = cx + a.nx * a.hw + a.dx * (c.u + c.tl), az = cz + a.nz * a.hw + a.dz * (c.u + c.tl), bx = cx - b.nx * b.hw + b.dx * (c.v + c.tl), bz = cz - b.nz * b.hw + b.dz * (c.v + c.tl), qx = cx + a.nx * a.hw + a.dx * c.u, qz = cz + a.nz * a.hw + a.dz * c.u;
+          pts.push(ax, az); for(let q = 1; q < 6; q++){ const t = q / 6, w0 = (1 - t) * (1 - t), w1 = 2 * t * (1 - t), w2 = t * t; pts.push(w0 * ax + w1 * qx + w2 * bx, w0 * az + w1 * qz + w2 * bz); } pts.push(bx, bz); } }
+      let cls = 0; arms.forEach(a => { cls = Math.max(cls, a.cls); });
+      const jn = { id: JUNCS.length, x: cx, z: cz, cls, pts: Float32Array.from(pts), arms: arms.map(a => ({ e: a.e, sign: a.sign, dx: a.dx, dz: a.dz, hw: a.hw, r: a.r, cls: a.cls })) }; JUNCS.push(jn);
+      for(const a of arms){ const e = EDGES[a.e]; e.cuts.push(a.sign > 0 ? [a.s, walkS(e, a.s, 1, a.r)] : [walkS(e, a.s, -1, a.r), a.s]); }
+      const k = Math.floor(cx / 64) * 100003 + Math.floor(cz / 64); let l = JGRID.get(k); if(!l){ l = []; JGRID.set(k, l); } l.push(jn); }
+    for(const e of EDGES){ if(!e.cuts.length) continue; e.cuts.sort((a, b) => a[0] - b[0]); const m = [e.cuts[0].slice()]; for(let i = 1; i < e.cuts.length; i++){ const c = e.cuts[i], l = m[m.length - 1]; if(c[0] <= l[1] + 0.02) l[1] = Math.max(l[1], c[1]); else m.push(c.slice()); } e.cuts = m; }
   }
+  const junctions = (x0, z0, x1, z1) => { const out = []; for(let a = Math.floor((x0 - 40) / 64); a <= Math.floor((x1 + 40) / 64); a++) for(let b = Math.floor((z0 - 40) / 64); b <= Math.floor((z1 + 40) / 64); b++){ const l = JGRID.get(a * 100003 + b); if(l) out.push(...l); } return out; };
 
   /* ---------------- queries ---------------- */
   /* every road near (x, z): per edge the closest approach. ground=true ignores bridge samples (the ground under an overpass belongs to the road beneath) */
@@ -244,5 +275,5 @@
   }
   const frame = (e, i, off) => { const nx = -e.TZ[i], nz = e.TX[i]; return [e.X[i] + nx * off, e.H[i], e.Z[i] + nz * off]; };
   const near = (x0, z0, x1, z1) => EDGES ? EDGES.filter(e => e.x1 + e.hwMax > x0 && e.x0 - e.hwMax < x1 && e.z1 + e.hwMax > z0 && e.z0 - e.hwMax < z1) : [];
-  return { init, corridor, locate, surface: shared, frame, near, geoOf, get EDGES(){ return EDGES; }, get NODES(){ return NODES; }, get OVERPASSES(){ return OVERS; }, clearance: o => hAt(EDGES[o.u], o.su) - hAt(EDGES[o.l], o.sl), DECK, SPACING, CLEAR, GRADE, PLAT, ready: () => !!EDGES };
+  return { init, corridor, locate, surface: shared, junctions, get JUNCTIONS(){ return JUNCS; }, frame, near, geoOf, get EDGES(){ return EDGES; }, get NODES(){ return NODES; }, get OVERPASSES(){ return OVERS; }, clearance: o => hAt(EDGES[o.u], o.su) - hAt(EDGES[o.l], o.sl), DECK, SPACING, CLEAR, GRADE, PLAT, ready: () => !!EDGES };
 });

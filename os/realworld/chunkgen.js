@@ -189,22 +189,26 @@
     const gh = (a, b) => (GR && a >= 0 && b >= 0 && a < GR.rows && b < GR.rows && GR.x0 === x0 && GR.z0 === z0) ? GR.H[b * GR.rows + a] : Math.max(T.land(x0 + a * (CH / RES[lod]), z0 + b * (CH / RES[lod])), T.SEA);
     const meshY = (x, z) => { const st = CH / RES[lod], fx = (x - x0) / st, fz = (z - z0) / st, i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, a = gh(i, j), b = gh(i + 1, j), c = gh(i, j + 1), d = gh(i + 1, j + 1); return u + v <= 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v); };
     R.near(x0 - 16, z0 - 16, x0 + CH + 16, z0 + CH + 16).forEach(e => {
-      const nL = e.lanes, sh = e.sh, surf = e.path ? R_PATH : R_ASPH, cl = Math.min(e.cls, 5), cdy = 0.014 * (5 - cl);       // smaller roads ride a hair above bigger ones where they overlap (no flicker at junctions)
+      const nL = e.lanes, sh = e.sh, surf = e.path ? R_PATH : R_ASPH, cl = Math.min(e.cls, 5), cdy = 0.014 * (5 - cl), cuts = e.cuts || [];       // smaller roads ride a hair above bigger ones where they overlap
+      const at = (A, s) => { const i = Math.min(e.n - 2, Math.max(0, Math.floor(s))), t = s - i; return A[i] + (A[i + 1] - A[i]) * t; };
       for(let i = 0; i < e.n - 1; i++){
         if(!inC((e.X[i] + e.X[i + 1]) / 2, (e.Z[i] + e.Z[i + 1]) / 2)) continue;
-        const bridge = e.BR[i] && e.BR[i + 1], pad = e.PAD[i] || e.PAD[i + 1], dy = RDY[lod] + cdy;
-        const nx = [-e.TZ[i], -e.TZ[i + 1]], nz = [e.TX[i], e.TX[i + 1]], hwk = [e.W[i] / 2, e.W[i + 1] / 2], mdk = e.barrier ? [e.med * clamp01((e.W[i] - 15) / 6), e.med * clamp01((e.W[i + 1] - 15) / 6)] : [0, 0];
-        const lwk = [0, 1].map(k => Math.max(2.4, (hwk[k] * 2 - 2 * sh - mdk[k]) / (2 * nL)));
-        const px = k => e.X[i + k], pz = k => e.Z[i + k];
-        /* offset functions: a strip is given as (k) => offset at the start (k=0) / end (k=1) of the segment */
-        const P = (k, off, up) => { const ox = px(k) + nx[k] * off, oz = pz(k) + nz[k] * off; let y = e.H[i + k] + dy; if(!bridge && lod <= 1){ const my = meshY(ox, oz) + 0.025 * (lod + 1); if(my > y) y = my; } return [ox, y + (up || 0), oz]; };
+        let ivs = [[i, i + 1]]; for(const c of cuts){ if(c[1] <= i || c[0] >= i + 1) continue; const nx = []; for(const iv of ivs){ if(c[1] <= iv[0] || c[0] >= iv[1]){ nx.push(iv); continue; } if(c[0] > iv[0]) nx.push([iv[0], c[0]]); if(c[1] < iv[1]) nx.push([c[1], iv[1]]); } ivs = nx; }          // junctions replace the stretch of road inside them
+        for(const iv of ivs){ if(iv[1] - iv[0] < 0.02) continue; seg(i, iv[0], iv[1]); }
+      }
+      function seg(i, sa, sb){
+        const sv = [sa, sb], bridge = e.BR[i] && e.BR[i + 1], dy = RDY[lod] + cdy;
+        const tx = sv.map(q => at(e.TX, q)), tz = sv.map(q => at(e.TZ, q)), tl = [0, 1].map(k => Math.hypot(tx[k], tz[k]) || 1), nx = [-tz[0] / tl[0], -tz[1] / tl[1]], nz = [tx[0] / tl[0], tx[1] / tl[1]], Wk = sv.map(q => at(e.W, q)), hwk = [Wk[0] / 2, Wk[1] / 2];
+        const mdk = e.barrier ? [e.med * clamp01((Wk[0] - 15) / 6), e.med * clamp01((Wk[1] - 15) / 6)] : [0, 0], lwk = [0, 1].map(k => Math.max(2.4, (Wk[k] - 2 * sh - mdk[k]) / (2 * nL))), px = sv.map(q => at(e.X, q)), pz = sv.map(q => at(e.Z, q)), py = sv.map(q => at(e.H, q));
+        /* offset functions: a strip is given as (k) => offset at the start (k=0) / end (k=1) of the piece */
+        const P = (k, off, up) => { const ox = px[k] + nx[k] * off, oz = pz[k] + nz[k] * off; let y = py[k] + dy; if(!bridge && lod <= 1){ const my = meshY(ox, oz) + 0.025 * (lod + 1); if(my > y) y = my; } return [ox, y + (up || 0), oz]; };
         const O = (f, k) => typeof f === 'function' ? f(k) : f;
         const strip = (fa, fb, col, up) => mb.quad(P(0, O(fa, 0), up), P(1, O(fa, 1), up), P(1, O(fb, 1), up), P(0, O(fb, 0), up), [0, 1, 0], col);
         const wall = (fo, up0, up1, side, col) => mb.quad(P(0, O(fo, 0), up0), P(1, O(fo, 1), up0), P(1, O(fo, 1), up1), P(0, O(fo, 0), up1), [nx[0] * side, 0, nz[0] * side], col);
         const HW = k => hwk[k], NHW = k => -hwk[k];
-        if(lod >= 2){ strip(NHW, HW, surf); if(bridge && lod === 2){ wall(NHW, 0, -1.4, -1, R_CONC); wall(HW, 0, -1.4, 1, R_CONC); } continue; }
-        if(e.rwy){ const hw = e.hw; strip(-hw, hw, '#2e3034'); strip(-hw + 1.2, -hw + 1.6, R_WHT, 0.02); strip(hw - 1.6, hw - 1.2, R_WHT, 0.02); if(i % 6 < 3) strip(-0.5, 0.5, R_WHT, 0.02); if(i < 2 || i >= e.n - 3){ for(let q = -4; q <= 4; q++) if(q) strip(q * (hw / 5.5) - 0.7, q * (hw / 5.5) + 0.7, R_WHT, 0.02); } continue; }
-        if(e.path || pad){ strip(NHW, HW, surf); }                                       // junction pad: ONE sheet of asphalt, no lines or shoulders across the main road
+        if(lod >= 2){ strip(NHW, HW, surf); if(bridge && lod === 2){ wall(NHW, 0, -1.4, -1, R_CONC); wall(HW, 0, -1.4, 1, R_CONC); } return; }
+        if(e.rwy){ const hw = e.hw; strip(-hw, hw, '#2e3034'); strip(-hw + 1.2, -hw + 1.6, R_WHT, 0.02); strip(hw - 1.6, hw - 1.2, R_WHT, 0.02); if(i % 6 < 3) strip(-0.5, 0.5, R_WHT, 0.02); if(i < 2 || i >= e.n - 3){ for(let q = -4; q <= 4; q++) if(q) strip(q * (hw / 5.5) - 0.7, q * (hw / 5.5) + 0.7, R_WHT, 0.02); } return; }
+        if(e.path){ strip(NHW, HW, surf); }
         else {
           const EG = k => hwk[k] - sh, NEG = k => -(hwk[k] - sh), MD = k => mdk[k] / 2, NMD = k => -mdk[k] / 2;
           strip(NHW, NEG, R_SHLD); strip(EG, HW, R_SHLD);
@@ -216,8 +220,19 @@
         if(!bridge && lod <= 1){ wall(NHW, 0, -0.45, -1, R_GRAV); wall(HW, 0, -0.45, 1, R_GRAV); }          // an edge skirt: no daylight between the ribbon and the verge
         if(bridge){ wall(NHW, 0, -1.4, -1, R_CONC); wall(HW, 0, -1.4, 1, R_CONC); mb.quad(P(0, -hwk[0], -1.4), P(0, hwk[0], -1.4), P(1, hwk[1], -1.4), P(1, -hwk[1], -1.4), [0, -1, 0], R_UNDER);
           const rl = k => hwk[k] - 0.05, rl2 = k => hwk[k] - 0.2; wall(rl, 0, 0.95, 1, R_RAIL); wall(rl2, 0, 0.95, -1, R_RAIL); strip(rl2, rl, R_RAIL, 0.95); wall(k => -rl(k), 0, 0.95, -1, R_RAIL); wall(k => -rl2(k), 0, 0.95, 1, R_RAIL); strip(k => -rl(k), k => -rl2(k), R_RAIL, 0.95);
-          if(lod === 0 && i % 4 === 0){ const qx = e.X[i], qz = e.Z[i], base = T.height(qx, qz) - 0.6, r = 0.6 + 0.045 * e.W[i]; if(e.H[i] - base > 2.5) mb.cyl(qx, qz, base, e.H[i] - 1.4, r, 8, R_CONC); } }
+          if(lod === 0 && i % 4 === 0 && sa === i){ const qx = e.X[i], qz = e.Z[i], base = T.height(qx, qz) - 0.6, r = 0.6 + 0.045 * e.W[i]; if(e.H[i] - base > 2.5) mb.cyl(qx, qz, base, e.H[i] - 1.4, r, 8, R_CONC); } }
       }
+    });
+    /* ---- junctions: one rounded asphalt polygon per intersection, stop lines and zebra crossings on the arms ---- */
+    (R.junctions ? R.junctions(x0, z0, x0 + CH, z0 + CH) : []).forEach(j => {
+      if(!inC(j.x, j.z)) return; const dy = RDY[lod] + 0.014 * (5 - Math.min(j.cls, 5)) - 0.002;
+      const Y = (x, z, up) => { let y = R.surface(x, z) + dy; if(lod <= 1){ const my = meshY(x, z) + 0.025 * (lod + 1); if(my > y) y = my; } return [x, y + (up || 0), z]; };
+      const ring = []; for(let q = 0; q < j.pts.length; q += 2) ring.push(Y(j.pts[q], j.pts[q + 1])); ring.push(ring[0]);
+      mb.poly([Y(j.x, j.z)].concat(ring), [0, 1, 0], R_ASPH);
+      if(lod > 0) return;
+      for(const a of j.arms){ if(a.cls < 1 || a.hw < 3) continue; const nxv = -a.dz, nzv = a.dx, sh = a.hw < 4.5 ? 0.9 : a.hw < 7.5 ? 1.6 : 2.6, q = (al, off, up) => Y(j.x + a.dx * al + nxv * off, j.z + a.dz * al + nzv * off, up);
+        const st = a.r + 0.7; mb.quad(q(st, 0.2, 0.02), q(st + 0.45, 0.2, 0.02), q(st + 0.45, a.hw - sh, 0.02), q(st, a.hw - sh, 0.02), [0, 1, 0], R_WHT);          // stop line across the incoming lanes (right-hand traffic)
+        if(a.hw >= 3.4){ for(let off = -a.hw + 1.0; off < a.hw - 0.8; off += 1.2) mb.quad(q(st + 1.6, off, 0.02), q(st + 3.8, off, 0.02), q(st + 3.8, off + 0.55, 0.02), q(st + 1.6, off + 0.55, 0.02), [0, 1, 0], R_WHT); } }          // zebra crossing
     });
   }
   function build(cx, cz, lod, nh){
