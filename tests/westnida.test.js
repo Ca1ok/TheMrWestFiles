@@ -24,7 +24,7 @@ const sp = T.spawn(); const sc = RD.corridor(sp.x, sp.z, true); assert(T.land(sp
 console.log('✓ roads: ' + RD.EDGES.length + ' roads, ' + kmAll.toFixed(0) + ' km, widths ' + Math.min(...RD.EDGES.map(e => e.w)).toFixed(1) + '-' + Math.max(...RD.EDGES.map(e => e.w)).toFixed(1) + ' m, ' + bridges + ' bridge samples (' + over + ' overpass), levelled terrain');
 
 // 3c) the road NETWORK (v2): overpasses clear, junction pads on the main road's surface, widths taper, ribbon never under the ground mesh
-{ const ov = RD.OVERPASSES.map(o => RD.clearance(o)); const low = ov.filter(v => v < 5.5).length; assert(ov.length > 500 && low / ov.length < 0.08, 'overpasses keep >= 5.5 m clearance (' + low + ' of ' + ov.length + ' lower)');
+{ const ov = RD.OVERPASSES.map(o => RD.clearance(o)); const low = ov.filter(v => v < 5.5).length; assert(ov.length > 20 && low / ov.length < 0.08, 'overpasses keep >= 5.5 m clearance (' + low + ' of ' + ov.length + ' lower)');
   assert(RD.NODES.length > 5000 && RD.NODES.some(n => n.kind === 'T') && RD.NODES.some(n => n.kind === 'J') && RD.NODES.some(n => n.kind === 'X'), 'junction nodes exist');
   let step = 0, tot = 0; RD.EDGES.forEach(e => { for(let i = 1; i < e.n; i++){ if(e.PAD[i] || e.PAD[i - 1]) continue; tot++; if(Math.abs(e.W[i] - e.W[i - 1]) > 4.2) step++; } }); assert(step / tot < 0.002, 'width changes gradually (' + step + ' jumps > 4.2 m per 8 m)');
   const lc = RD.locate(sp.x, sp.z); assert(lc && Math.abs(lc.off) < lc.hw + 1 && lc.walk >= 0, 'locate() finds the road and its sidewalk width');

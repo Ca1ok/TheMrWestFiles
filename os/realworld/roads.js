@@ -54,9 +54,28 @@
       for(let g = 0; g < 3 && pts.length > 4 && turn(pts[pts.length - 3], pts[pts.length - 2], pts[pts.length - 1]) > 0.8; g++) pts.pop();
       for(let g = 0, k = 1; g < 40 && k < pts.length - 1; ){ if(turn(pts[k - 1], pts[k], pts[k + 1]) > 1.45){ pts.splice(k, 1); k = Math.max(1, k - 1); g++; } else k++; }          // spikes and hairpins in the trace are junction artefacts, not roads
       if(pts.length < 2) continue; const sp = spline(pts); if(!sp || sp.X.length < 3) continue;
-      out.push({ id: out.length, w, cream, rwy: cream === 2, X: Float64Array.from(sp.X), Z: Float64Array.from(sp.Z), n: sp.X.length, snapTo: [new Set(), new Set()], nodes: [] });
+      const X = Float64Array.from(sp.X), Z = Float64Array.from(sp.Z), n = X.length; if(cream !== 2) for(let pass = 0; pass < 3; pass++){ const ox = Float64Array.from(X), oz = Float64Array.from(Z); for(let i = 1; i < n - 1; i++){ X[i] = 0.25 * ox[i - 1] + 0.5 * ox[i] + 0.25 * ox[i + 1]; Z[i] = 0.25 * oz[i - 1] + 0.5 * oz[i] + 0.25 * oz[i + 1]; } }       // rounds off the angular corners of the trace
+      out.push({ id: out.length, w, cream, rwy: cream === 2, X, Z, n, snapTo: [new Set(), new Set()], nodes: [] });
     }
-    return out;
+    return dedupe(out);
+  }
+
+
+  /* The trace contains the same road several times (a carriageway traced twice, a street running along a bigger road). Where a road lies ON a bigger / longer one and runs the same way, that stretch is deleted; what remains is kept as separate pieces
+     (short slivers are dropped) and the snap stage joins the pieces back to the road they used to share. */
+  function dedupe(B){
+    const SC = 16, grid = new Map(), K = (a, b) => a * 100003 + b, tan = (b, i) => { const a = Math.max(0, i - 1), c = Math.min(b.n - 1, i + 1), dx = b.X[c] - b.X[a], dz = b.Z[c] - b.Z[a], l = Math.hypot(dx, dz) || 1; return [dx / l, dz / l]; };
+    for(const b of B){ if(b.rwy) continue; for(let i = 0; i < b.n; i++){ const k = K(Math.floor(b.X[i] / SC), Math.floor(b.Z[i] / SC)); let l = grid.get(k); if(!l){ l = []; grid.set(k, l); } l.push(b.id, i); } }
+    const beats = (O, A) => O.w > A.w + 0.5 || (Math.abs(O.w - A.w) <= 0.5 && (O.n > A.n || (O.n === A.n && O.id < A.id))), out = [];
+    for(const A of B){
+      if(A.rwy){ out.push(A); continue; } const sh = new Uint8Array(A.n);
+      for(let i = 0; i < A.n; i++){ const cx = Math.floor(A.X[i] / SC), cz = Math.floor(A.Z[i] / SC), ta = tan(A, i); let hit = false;
+        for(let a = cx - 2; a <= cx + 2 && !hit; a++) for(let b = cz - 2; b <= cz + 2 && !hit; b++){ const l = grid.get(K(a, b)); if(!l) continue; for(let q = 0; q < l.length; q += 2){ const O = B[l[q]]; if(O === A || !beats(O, A)) continue; const j = l[q + 1];
+          if(Math.hypot(O.X[j] - A.X[i], O.Z[j] - A.Z[i]) > (A.w + O.w) * 0.5 * 0.7 + 1.5) continue; const to = tan(O, j); if(Math.abs(to[0] * ta[0] + to[1] * ta[1]) < 0.8) continue; hit = true; break; } }
+        sh[i] = hit ? 1 : 0; }
+      let i = 0; while(i < A.n){ if(sh[i]){ i++; continue; } let j = i; while(j < A.n && !sh[j]) j++; const len = j - i, whole = len === A.n; if(len >= 4 || (whole && len >= 3)){ if(whole) out.push(A); else out.push({ id: 0, w: A.w, cream: A.cream, rwy: false, X: A.X.slice(i, j), Z: A.Z.slice(i, j), n: len, snapTo: [new Set(), new Set()], nodes: [] }); } i = j; }
+    }
+    out.forEach((b, k) => { b.id = k; }); return out;
   }
 
   /* ---------------- 2. snap: close the gaps, fuse continuations, make T-junctions ---------------- */
@@ -71,7 +90,7 @@
         const [px, pz] = endP(A, end), od = outDir(A, end); let best = null; const cx = Math.floor(px / SC), cz = Math.floor(pz / SC);
         for(let a = cx - 1; a <= cx + 1; a++) for(let b = cz - 1; b <= cz + 1; b++){ const l = grid.get(K(a, b)); if(!l) continue;
           for(let q = 0; q < l.length; q += 2){ const O = B[l[q]], i = l[q + 1]; if(O === A || i >= O.n - 1) continue; const ax = O.X[i], az = O.Z[i], dx = O.X[i + 1] - ax, dz = O.Z[i + 1] - az, L2 = dx * dx + dz * dz || 1; let t = ((px - ax) * dx + (pz - az) * dz) / L2; t = clamp(t, 0, 1);
-            const qx = ax + dx * t, qz = az + dz * t, d = Math.hypot(px - qx, pz - qz), R = Math.min(26, 9 + 0.8 * (O.w / 2)); if(d > R || (best && d >= best.d)) continue;
+            const qx = ax + dx * t, qz = az + dz * t, d = Math.hypot(px - qx, pz - qz), R = Math.min(34, 13 + 0.8 * (O.w / 2)); if(d > R || (best && d >= best.d)) continue;
             if(d > 5){ const hx = (qx - px) / d, hz = (qz - pz) / d; if(hx * od[0] + hz * od[1] < 0.35) continue; }                                   // a road only reaches for something it is heading to
             best = { O, s: i + t, d, qx, qz }; } }
         if(!best) continue;
@@ -104,10 +123,11 @@
     for(const b of B){
       const n = b.n, w = b.w, X = Float32Array.from(b.X), Z = Float32Array.from(b.Z), raw = new Float32Array(n), h0 = new Float32Array(n), wet = new Uint8Array(n);
       for(let i = 0; i < n; i++){ raw[i] = rawH(X[i], Z[i]); wet[i] = raw[i] < 0.9 ? 1 : 0; h0[i] = wet[i] ? DECK : raw[i]; }
-      let H = smoothAvg(h0, w >= 15 ? 7 : 4); H = smoothAvg(H, w >= 15 ? 4 : 2);                                           // wide roads are smoother (long ramps)
+      const r1 = Math.min(w >= 15 ? 7 : 4, Math.floor(n / 3)), r2 = Math.min(w >= 15 ? 4 : 2, Math.floor(n / 4)); let H = smoothAvg(h0, r1); H = smoothAvg(H, r2);                                           // wide roads are smoother (long ramps)
       const SL = new Float32Array(n), GM = w >= 15 ? 0.11 : 0.14; for(let i = 1; i < n; i++) SL[i] = GM * Math.hypot(X[i] - X[i - 1], Z[i] - Z[i - 1]);
       const limit = A => { for(let i = 1; i < n; i++) A[i] = Math.max(A[i - 1] - SL[i], Math.min(A[i - 1] + SL[i], A[i])); for(let i = n - 2; i >= 0; i--) A[i] = Math.max(A[i + 1] - SL[i + 1], Math.min(A[i + 1] + SL[i + 1], A[i])); };
       limit(H); for(let i = 0; i < n; i++) if(wet[i]) H[i] = Math.max(H[i], DECK - 0.9); limit(H);
+      if(!b.rwy) for(let k = 0; k < 3; k++){ const wgt = [0.95, 0.65, 0.3][k]; for(const i of [k, n - 1 - k]) if(!wet[i] && Math.abs(raw[i] - H[i]) < 6) H[i] = H[i] * (1 - wgt) + raw[i] * wgt; }          // a road's ends sit on the ground: two roads that meet start from the same height
       if(b.rwy){ let s0 = 0; for(let i = 0; i < n; i++) s0 += raw[i]; const lv = Math.max(2.6, s0 / n); for(let i = 0; i < n; i++) H[i] = lv; }           // a runway is perfectly level and never a bridge
       const g = b.rwy ? { w, hw: w / 2, lanes: 0, lw: 0, med: 0, sh: 0, barrier: false, cls: 5, path: false, rwy: true, walk: 0 } : geoOf(w);
       const edge = Object.assign({ id: b.id, n, X, Z, H, TX: new Float32Array(n), TZ: new Float32Array(n), BR: new Uint8Array(n), PAD: new Uint8Array(n), W: new Float32Array(n).fill(w), cream: b.cream, raw, wet, x0: 1e9, z0: 1e9, x1: -1e9, z1: -1e9, nodes: b.nodes, snapTo: b.snapTo, geo: g }, g);
@@ -115,11 +135,11 @@
     }
     NODES.forEach(nd => nd.mem.forEach(m => { const e = EDGES[m.e]; if(m.s === 0 || m.s === e.n - 1) m.s = clamp(m.s, 0, e.n - 1); }));
     const cross = findCrossings(); OVERS = cross.sep.map(c => ({ u: c.U.id, l: c.L.id, su: c.sU, sl: c.sL, x: c.x, z: c.z }));
-    classifyNodes(); solveHeights(NODES, parallelTies(), cross.sep);
+    classifyNodes(); solveHeights(NODES, [], cross.sep);
     for(let pass = 0; pass < 3; pass++) for(const c of cross.sep){ const d = hAt(c.L, c.sL) + CLEAR - hAt(c.U, c.sU); if(d <= 0.15) continue; const plateau = c.hwL + 10 + c.U.w / 2, rl = clamp(d * 1.5 / 0.06, 40, 260), a = Math.max(0, Math.floor(c.sU - (plateau + rl) / SPACING) - 1), b = Math.min(c.U.n - 1, Math.ceil(c.sU + (plateau + rl) / SPACING) + 1);
       for(let i = a; i <= b; i++){ const f = 1 - sm(plateau, plateau + rl, Math.abs(i - c.sU) * SPACING); if(f > 0) c.U.H[i] += d * f; } }          // guarantee: every deck ends up CLEAR above the road beneath it
     widths(cross.flat); pads(cross.flat);
-    for(const e of EDGES){ if(e.rwy) continue; for(let it = 0; it < 12; it++){ let ch = 0; for(let q = 1; q < e.n; q++){ const b = it & 1 ? e.n - q : q, a = b - 1, lim = 0.16 * (Math.hypot(e.X[b] - e.X[a], e.Z[b] - e.Z[a]) || SPACING), d = e.H[b] - e.H[a]; if(Math.abs(d) > lim){ const ex = (Math.abs(d) - lim) / 2 * Math.sign(d); e.H[b] -= ex; e.H[a] += ex; ch = 1; } } if(!ch) break; } }          // last word: no cliffs
+    for(const e of EDGES){ if(e.rwy) continue; for(let it = 0; it < 80; it++){ let ch = 0; for(let q = 1; q < e.n; q++){ const b = it & 1 ? e.n - q : q, a = b - 1, lim = 0.16 * (Math.hypot(e.X[b] - e.X[a], e.Z[b] - e.Z[a]) || SPACING), d = e.H[b] - e.H[a]; if(Math.abs(d) > lim){ const ex = (Math.abs(d) - lim) / 2 * Math.sign(d); e.H[b] -= ex; e.H[a] += ex; ch = 1; } } if(!ch) break; } }          // last word: no cliffs
     for(const e of EDGES){ for(let i = 0; i < e.n; i++) e.BR[i] = (e.wet[i] || (e.H[i] - e.raw[i]) > 2.6) && !e.rwy ? 1 : 0; if(e.rwy) continue;
       for(let i = 1; i < e.n - 1; i++) if(!e.BR[i] && e.BR[i - 1] && e.BR[i + 1]) e.BR[i] = 1; }
     for(const c of cross.sep) for(const e of [c.U]){ const hl = Math.ceil(c.hwL / SPACING) + 2; for(let i = Math.max(0, Math.floor(c.sU) - hl); i <= Math.min(e.n - 1, Math.ceil(c.sU) + hl); i++) e.BR[i] = 1; }     // the deck over a crossing is always a bridge
@@ -159,7 +179,7 @@
   /* ---------------- 4. heights: every node owns one height; roads ramp to it ---------------- */
   const spreadOf = nd => { let lo = 1e9, hi = -1e9; for(const m of nd.mem){ const h = hAt(EDGES[m.e], m.s); lo = Math.min(lo, h); hi = Math.max(hi, h); } return hi - lo; };
   /* a junction whose roads sit at very different heights is not a junction (a ramp over a valley, a tracing error): it is left alone instead of dragging a road up a cliff */
-  function classifyNodes(){ for(const nd of NODES){ nd.skip = nd.mem.length < 2 || spreadOf(nd) > (nd.kind === 'J' ? 6 : 2.5); } }
+  function classifyNodes(){ for(const nd of NODES){ if(nd.mem.length < 2){ nd.skip = true; continue; } let lo = 1e9, hi = -1e9; for(const m of nd.mem){ const e = EDGES[m.e], r = Math.max(e.raw[clamp(Math.round(m.s), 0, e.n - 1)], 0); lo = Math.min(lo, r); hi = Math.max(hi, r); } nd.skip = hi - lo > (nd.kind === 'J' ? 8 : 3.5); } }        // judged on the GROUND under the junction, not on the (smoothed) road heights
   /* Roads that run side by side (a fork, a doubled trace, a road hugging another) must share one height there, so the ground between them can never step: returns tie pairs */
   function parallelTies(){
     const SC = 16, grid = new Map(), K = (a, b) => a * 100003 + b, out = []; for(const e of EDGES){ if(e.rwy) continue; for(let i = 0; i < e.n; i++){ const k = K(Math.floor(e.X[i] / SC), Math.floor(e.Z[i] / SC)); let l = grid.get(k); if(!l){ l = []; grid.set(k, l); } l.push(e.id, i); } }
@@ -176,7 +196,7 @@
    *   · an overpass is a lower bound: the upper road's deck must be CLEAR above the lower road's current surface, with a smooth plateau-and-ramp profile (<= 6 % grade),
    * then the grade is limited (11 % wide roads, 14 % small ones), ties are re-applied and the bounds enforced last. */
   function solveHeights(nodes, par, over){
-    const H0 = EDGES.map(e => Float32Array.from(e.H)), GL = EDGES.map(e => e.w >= 15 ? 0.11 : 0.14), WT = EDGES.map(e => e.rwy ? 1e9 : Math.pow(e.w, 3.2)), AL = 0.02, OM = 1.0;
+    const H0 = EDGES.map(e => Float32Array.from(e.H)), GL = EDGES.map(e => e.w >= 15 ? 0.11 : 0.14), WT = EDGES.map(e => e.rwy ? 1e9 : Math.pow(e.w, 3.2)), AL = 0.05, OM = 1.0;
     const mk = (nd, g) => ({ nd, g, ge: Int32Array.from(g.map(x => x[0])), gi: Int32Array.from(g.map(x => x[1])), off: false }), ties = nodes.filter(nd => !nd.skip).map(nd => mk(nd, nd.mem.map(m => [m.e, clamp(Math.round(m.s), 0, EDGES[m.e].n - 1)]))).concat(par.map(p => mk(null, [[p[0], p[1]], [p[2], p[3]]])));
     const HS = EDGES.map(e => e.H), TW = WT, tie = () => { for(let q = 0; q < ties.length; q++){ const t = ties[q]; if(t.off) continue; const ge = t.ge, gi = t.gi; let sw = 0, sh = 0; for(let k = 0; k < ge.length; k++){ const w = TW[ge[k]]; sw += w; sh += w * HS[ge[k]][gi[k]]; } const h = sh / sw; for(let k = 0; k < ge.length; k++) HS[ge[k]][gi[k]] = h; } };
     const bounds = () => { for(const c of over){ const U = c.U, L = c.L, base = H0[U.id], i0 = clamp(Math.round(c.sU), 0, U.n - 1), need = Math.min(hAt(L, c.sL), H0[L.id][clamp(Math.round(c.sL), 0, L.n - 1)] + 9) + CLEAR, delta = Math.min(need - base[i0], 16); if(delta <= 0.02) continue;
@@ -184,13 +204,16 @@
         for(let i = a; i <= b; i++){ const f = 1 - sm(plateau, plateau + rl, Math.abs(i - c.sU) * SPACING), lb = base[i] + delta * f; if(f > 0 && U.H[i] < lb) U.H[i] = lb; } } };
     const membrane = e => { const H = e.H, h0 = H0[e.id], n = e.n; for(let pass = 0; pass < 2; pass++) for(let q = 0; q < n; q++){ const i = pass ? n - 1 - q : q, l = i > 0 ? H[i - 1] : H[i + 1], r = i < n - 1 ? H[i + 1] : H[i - 1]; H[i] += OM * ((AL * h0[i] + l + r) / (AL + 2) - H[i]); } };
     const grade = e => { const H = e.H, g = GL[e.id]; for(let pass = 0; pass < 2; pass++) for(let q = 1; q < e.n; q++){ const b = pass ? e.n - q : q, a = b - 1, lim = g * (Math.hypot(e.X[b] - e.X[a], e.Z[b] - e.Z[a]) || SPACING), d = H[b] - H[a]; if(Math.abs(d) > lim){ const ex = (Math.abs(d) - lim) / 2 * Math.sign(d); H[b] -= ex; H[a] += ex; } } };
-    const run = () => { for(const e of EDGES) e.H.set(H0[e.id]); for(let it = 0; it < 40; it++){ for(const e of EDGES) if(!e.rwy) membrane(e); tie(); bounds(); } };
+    const run = () => { for(const e of EDGES) e.H.set(H0[e.id]); for(let it = 0; it < 150; it++){ for(const e of EDGES) if(!e.rwy) membrane(e); tie(); bounds(); } };
     run();
     /* repair: a tie that forces a ramp steeper than 17 % (a short connector between a deck and the ground, a tracing clash) is dropped and the network is solved again */
-    const steepAt = new Map(); for(const e of EDGES){ if(e.rwy) continue; for(let i = 1; i < e.n; i++){ const d = Math.hypot(e.X[i] - e.X[i - 1], e.Z[i] - e.Z[i - 1]) || SPACING; if(Math.abs(e.H[i] - e.H[i - 1]) / d > 0.17){ let m = steepAt.get(e.id); if(!m){ m = []; steepAt.set(e.id, m); } m.push(i); } } }
-    let dropped = 0; for(const t of ties){ for(const [e, i] of t.g){ const m = steepAt.get(e); if(m && m.some(k => Math.abs(k - i) <= 3)){ t.off = true; dropped++; if(t.nd) t.nd.skip = true; break; } } }
+    const steepAt = new Map(); for(const e of EDGES){ if(e.rwy) continue; for(let i = 1; i < e.n; i++){ const d = Math.hypot(e.X[i] - e.X[i - 1], e.Z[i] - e.Z[i - 1]) || SPACING; if(Math.abs(e.H[i] - e.H[i - 1]) / d > 0.22){ let m = steepAt.get(e.id); if(!m){ m = []; steepAt.set(e.id, m); } m.push(i); } } }
+    let dropped = 0; for(const t of ties){ for(const [e, i] of t.g){ const m = steepAt.get(e); if(m && m.some(k => Math.abs(k - i) <= 2)){ t.off = true; dropped++; if(t.nd) t.nd.rep = true; break; } } }
     if(dropped) run();
     for(let it = 0; it < 6; it++){ for(const e of EDGES) if(!e.rwy) grade(e); tie(); bounds(); }
+    /* junctions the relaxation could not tie without a steep ramp still MUST meet: the roads are pulled together locally (ramp length from the gap, <= ~9 %), the final grade cap spreads any rest */
+    for(let pass = 0; pass < 2; pass++) for(const nd of nodes){ if(!nd.rep) continue; let sw = 0, sh = 0; for(const m of nd.mem){ const e = EDGES[m.e], wt = WT[m.e]; sw += wt; sh += wt * hAt(e, m.s); } const tg = sh / sw;
+      for(const m of nd.mem){ const e = EDGES[m.e]; if(e.rwy) continue; const d = tg - hAt(e, m.s); if(Math.abs(d) < 0.01) continue; const L = clamp(Math.abs(d) * 1.5 / 0.09, 24, 160), a = Math.max(0, Math.floor(m.s - L / SPACING) - 1), b = Math.min(e.n - 1, Math.ceil(m.s + L / SPACING) + 1); for(let i = a; i <= b; i++){ const f = 1 - sm(0, L, Math.abs(i - m.s) * SPACING); if(f > 0) e.H[i] += d * f; } } }
   }
   /* ---------------- 5. width: tapers between roads that continue into each other, flares + pads at side streets ---------------- */
   function widths(nodes){
