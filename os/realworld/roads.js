@@ -49,13 +49,16 @@
   function trace(D){
     const out = [], nE = D.rm.length / 4;
     for(let e = 0; e < nE; e++){
-      const off = D.rm[e * 4], cnt = D.rm[e * 4 + 1], w = Math.max(3.4, Math.min(48, D.rm[e * 4 + 2] / 10)), cream = D.rm[e * 4 + 3], pts = []; for(let k = 0; k < cnt; k++) pts.push([D.rp[(off + k) * 2] / 2, D.rp[(off + k) * 2 + 1] / 2]);
-      for(let g = 0; g < 3 && pts.length > 4 && turn(pts[0], pts[1], pts[2]) > 0.8; g++) pts.shift();                 // trace hooks at a road's ends (skeleton junction artefacts)
-      for(let g = 0; g < 3 && pts.length > 4 && turn(pts[pts.length - 3], pts[pts.length - 2], pts[pts.length - 1]) > 0.8; g++) pts.pop();
-      for(let g = 0, k = 1; g < 40 && k < pts.length - 1; ){ if(turn(pts[k - 1], pts[k], pts[k + 1]) > 1.45){ pts.splice(k, 1); k = Math.max(1, k - 1); g++; } else k++; }          // spikes and hairpins in the trace are junction artefacts, not roads
+      const off = D.rm[e * 4], cnt = D.rm[e * 4 + 1], w = Math.max(3.4, Math.min(48, D.rm[e * 4 + 2] / 10)), cream = D.rm[e * 4 + 3], pts = [], pw = []; for(let k = 0; k < cnt; k++){ pts.push([D.rp[(off + k) * 2] / 2, D.rp[(off + k) * 2 + 1] / 2]); pw.push(D.rw ? D.rw[off + k] / 4 : w); }
+      for(let g = 0; g < 3 && pts.length > 4 && turn(pts[0], pts[1], pts[2]) > 0.8; g++){ pts.shift(); pw.shift(); }                 // trace hooks at a road's ends (skeleton junction artefacts)
+      for(let g = 0; g < 3 && pts.length > 4 && turn(pts[pts.length - 3], pts[pts.length - 2], pts[pts.length - 1]) > 0.8; g++){ pts.pop(); pw.pop(); }
+      for(let g = 0, k = 1; g < 40 && k < pts.length - 1; ){ if(turn(pts[k - 1], pts[k], pts[k + 1]) > 1.45){ pts.splice(k, 1); pw.splice(k, 1); k = Math.max(1, k - 1); g++; } else k++; }          // spikes and hairpins in the trace are junction artefacts, not roads
       if(pts.length < 2) continue; const sp = spline(pts); if(!sp || sp.X.length < 3) continue;
-      const X = Float64Array.from(sp.X), Z = Float64Array.from(sp.Z), n = X.length; if(cream !== 2) for(let pass = 0; pass < 3; pass++){ const ox = Float64Array.from(X), oz = Float64Array.from(Z); for(let i = 1; i < n - 1; i++){ X[i] = 0.25 * ox[i - 1] + 0.5 * ox[i] + 0.25 * ox[i + 1]; Z[i] = 0.25 * oz[i - 1] + 0.5 * oz[i] + 0.25 * oz[i + 1]; } }       // rounds off the angular corners of the trace
-      out.push({ id: out.length, w, cream, rwy: cream === 2, X, Z, n, snapTo: [new Set(), new Set()], nodes: [] });
+      const X = Float64Array.from(sp.X), Z = Float64Array.from(sp.Z), n = X.length;
+      let Wm = null; if(D.rw && cream !== 2){                                                                                        // measured width per point -> per resampled sample (by arc-length fraction)
+        const cl = [0]; for(let k = 1; k < pts.length; k++) cl.push(cl[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1])); const rl = [0]; for(let k = 1; k < n; k++) rl.push(rl[k - 1] + Math.hypot(X[k] - X[k - 1], Z[k] - Z[k - 1])); Wm = new Float32Array(n);
+        for(let k = 0, j = 0; k < n; k++){ const tt = rl[n - 1] > 0 ? rl[k] / rl[n - 1] * cl[cl.length - 1] : 0; while(j < cl.length - 2 && cl[j + 1] < tt) j++; const f = cl[j + 1] > cl[j] ? clamp((tt - cl[j]) / (cl[j + 1] - cl[j]), 0, 1) : 0; Wm[k] = clamp(pw[j] + (pw[j + 1] - pw[j]) * f, 3.4, 48); } } if(cream !== 2) for(let pass = 0; pass < 3; pass++){ const ox = Float64Array.from(X), oz = Float64Array.from(Z); for(let i = 1; i < n - 1; i++){ X[i] = 0.25 * ox[i - 1] + 0.5 * ox[i] + 0.25 * ox[i + 1]; Z[i] = 0.25 * oz[i - 1] + 0.5 * oz[i] + 0.25 * oz[i + 1]; } }       // rounds off the angular corners of the trace
+      out.push({ id: out.length, w, cream, rwy: cream === 2, Wm, X, Z, n, snapTo: [new Set(), new Set()], nodes: [] });
     }
     return dedupe(out);
   }
@@ -73,7 +76,7 @@
         for(let a = cx - 2; a <= cx + 2 && !hit; a++) for(let b = cz - 2; b <= cz + 2 && !hit; b++){ const l = grid.get(K(a, b)); if(!l) continue; for(let q = 0; q < l.length; q += 2){ const O = B[l[q]]; if(O === A || !beats(O, A)) continue; const j = l[q + 1];
           if(Math.hypot(O.X[j] - A.X[i], O.Z[j] - A.Z[i]) > (A.w + O.w) * 0.5 * 0.7 + 1.5) continue; const to = tan(O, j); if(Math.abs(to[0] * ta[0] + to[1] * ta[1]) < 0.8) continue; hit = true; break; } }
         sh[i] = hit ? 1 : 0; }
-      let i = 0; while(i < A.n){ if(sh[i]){ i++; continue; } let j = i; while(j < A.n && !sh[j]) j++; const len = j - i, whole = len === A.n; if(len >= 4 || (whole && len >= 3)){ if(whole) out.push(A); else out.push({ id: 0, w: A.w, cream: A.cream, rwy: false, X: A.X.slice(i, j), Z: A.Z.slice(i, j), n: len, snapTo: [new Set(), new Set()], nodes: [] }); } i = j; }
+      let i = 0; while(i < A.n){ if(sh[i]){ i++; continue; } let j = i; while(j < A.n && !sh[j]) j++; const len = j - i, whole = len === A.n; if(len >= 4 || (whole && len >= 3)){ if(whole) out.push(A); else out.push({ id: 0, w: A.w, cream: A.cream, rwy: false, X: A.X.slice(i, j), Z: A.Z.slice(i, j), Wm: A.Wm ? A.Wm.slice(i, j) : null, n: len, snapTo: [new Set(), new Set()], nodes: [] }); } i = j; }
     }
     out.forEach((b, k) => { b.id = k; }); return out;
   }
@@ -159,7 +162,7 @@
       for(let i = 0; i < n; i++){ const sg = shared(X[i], Z[i]); H[i] = dk[i] ? DECK : dw[i] < 5 ? sg + (DECK - sg) * (1 - sm(0, 5, dw[i])) : sg; }          // dry land: THE shared road surface; water: a deck with graded approaches
       if(b.rwy){ let s0 = 0; for(let i = 0; i < n; i++) s0 += raw[i]; const lv = Math.max(2.6, s0 / n); for(let i = 0; i < n; i++) H[i] = lv; }           // a runway is perfectly level and never a bridge
       const g = b.rwy ? { w, hw: w / 2, lanes: 0, lw: 0, med: 0, sh: 0, barrier: false, cls: 5, path: false, rwy: true, walk: 0 } : geoOf(w);
-      const edge = Object.assign({ id: b.id, n, X, Z, H, TX: new Float32Array(n), TZ: new Float32Array(n), BR: new Uint8Array(n), PAD: new Uint8Array(n), W: new Float32Array(n).fill(w), cream: b.cream, raw, wet, x0: 1e9, z0: 1e9, x1: -1e9, z1: -1e9, nodes: b.nodes, snapTo: b.snapTo, geo: g }, g);
+      const edge = Object.assign({ id: b.id, n, X, Z, H, TX: new Float32Array(n), TZ: new Float32Array(n), BR: new Uint8Array(n), PAD: new Uint8Array(n), W: b.Wm ? Float32Array.from(b.Wm) : new Float32Array(n).fill(w), cream: b.cream, measured: !!b.Wm, raw, wet, x0: 1e9, z0: 1e9, x1: -1e9, z1: -1e9, nodes: b.nodes, snapTo: b.snapTo, geo: g }, g);
       EDGES.push(edge); tangents(edge);
     }
     NODES.forEach(nd => nd.mem.forEach(m => { const e = EDGES[m.e]; if(m.s === 0 || m.s === e.n - 1) m.s = clamp(m.s, 0, e.n - 1); }));
@@ -169,6 +172,8 @@
     for(const e of EDGES){ if(e.rwy) continue; const n = e.n; for(let i = 0; i < n; i++){ let R = 1e9; const a = Math.max(0, i - 2), b = Math.min(n - 1, i + 2); if(b - a >= 2){ const ax = e.X[a], az = e.Z[a], bx = e.X[i], bz = e.Z[i], cx = e.X[b], cz = e.Z[b], ab = Math.hypot(bx - ax, bz - az), bc = Math.hypot(cx - bx, cz - bz), ca = Math.hypot(ax - cx, az - cz), ar = Math.abs((bx - ax) * (cz - az) - (bz - az) * (cx - ax)) / 2; if(ar > 1e-3) R = ab * bc * ca / (4 * ar); } const cap = Math.max(3.4, R * 1.7); if(e.W[i] > cap) e.W[i] = cap; }
       const len = n * SPACING; if(len < e.w * 4){ const cap = Math.max(3.4, len / 4); for(let i = 0; i < n; i++) e.W[i] = Math.min(e.W[i], cap); }
       for(let pass = 0; pass < 2; pass++){ const o = Float32Array.from(e.W); for(let i = 1; i < n - 1; i++) e.W[i] = Math.min(o[i], 0.25 * o[i - 1] + 0.5 * o[i] + 0.25 * o[i + 1] + 0.01); } }          // a fat road cannot fold over its own bend (the pie-shaped discs)
+    for(const e of EDGES){ if(e.rwy || !e.measured) continue; const n = e.n, o = Float32Array.from(e.W); for(let i = 1; i < n - 1; i++){ const a = o[i - 1], b = o[i], c = o[i + 1]; e.W[i] = Math.max(Math.min(a, b), Math.min(Math.max(a, b), c)); }          // measured widths: median of 3, then at most 1.4 m of change per 8 m (a road narrows and widens smoothly)
+      for(let pass = 0; pass < 3; pass++){ for(let i = 1; i < n; i++) e.W[i] = Math.max(e.W[i - 1] - 1.4, Math.min(e.W[i - 1] + 1.4, e.W[i])); for(let i = n - 2; i >= 0; i--) e.W[i] = Math.max(e.W[i + 1] - 1.4, Math.min(e.W[i + 1] + 1.4, e.W[i])); } }
     widths(cross.flat);
     for(const e of EDGES){ for(let i = 0; i < e.n; i++) e.BR[i] = (e.wet[i] || (e.H[i] - e.raw[i]) > 3.2) && !e.rwy ? 1 : 0; if(e.rwy) continue;
       for(let i = 1; i < e.n - 1; i++) if(!e.BR[i] && e.BR[i - 1] && e.BR[i + 1]) e.BR[i] = 1; }
@@ -211,7 +216,7 @@
   /* ---------------- 4. heights: every node owns one height; roads ramp to it ---------------- */
   /* ---------------- 5. width: tapers between roads that continue into each other, flares + pads at side streets ---------------- */
   function widths(nodes){
-    for(const nd of nodes){ if(nd.skip || nd.kind !== 'J' || nd.mem.length !== 2) continue; const a = EDGES[nd.mem[0].e], b = EDGES[nd.mem[1].e]; if(a.rwy || b.rwy) continue; const d = Math.abs(a.w - b.w); if(d < 0.6) continue; const nw = (a.w + b.w) / 2;
+    for(const nd of nodes){ if(nd.skip || nd.kind !== 'J' || nd.mem.length !== 2) continue; const a = EDGES[nd.mem[0].e], b = EDGES[nd.mem[1].e]; if(a.rwy || b.rwy) continue; if(a.measured && b.measured) continue; const d = Math.abs(a.w - b.w); if(d < 0.6) continue; const nw = (a.w + b.w) / 2;
       for(const m of nd.mem){ const e = EDGES[m.e], L = clamp(d * 7, 22, 80); for(let i = 0; i < e.n; i++){ const dist = Math.abs(i - m.s) * SPACING; if(dist >= L) continue; const f = 1 - sm(0, L, dist); e.W[i] = e.W[i] + (nw - e.W[i]) * f; } } }
   }
   /* ---------------- 6. JUNCTIONS: real intersection geometry ----------------
