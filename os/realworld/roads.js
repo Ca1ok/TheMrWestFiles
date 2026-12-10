@@ -93,7 +93,7 @@
         const [px, pz] = endP(A, end), od = outDir(A, end); let best = null; const cx = Math.floor(px / SC), cz = Math.floor(pz / SC);
         for(let a = cx - 1; a <= cx + 1; a++) for(let b = cz - 1; b <= cz + 1; b++){ const l = grid.get(K(a, b)); if(!l) continue;
           for(let q = 0; q < l.length; q += 2){ const O = B[l[q]], i = l[q + 1]; if(O === A || i >= O.n - 1) continue; const ax = O.X[i], az = O.Z[i], dx = O.X[i + 1] - ax, dz = O.Z[i + 1] - az, L2 = dx * dx + dz * dz || 1; let t = ((px - ax) * dx + (pz - az) * dz) / L2; t = clamp(t, 0, 1);
-            const qx = ax + dx * t, qz = az + dz * t, d = Math.hypot(px - qx, pz - qz), R = Math.min(34, 13 + 0.8 * (O.w / 2)); if(d > R || (best && d >= best.d)) continue;
+            const qx = ax + dx * t, qz = az + dz * t, d = Math.hypot(px - qx, pz - qz), R = Math.min(52, 20 + O.w / 2); if(d > R || (best && d >= best.d)) continue;
             if(d > 5){ const hx = (qx - px) / d, hz = (qz - pz) / d; if(hx * od[0] + hz * od[1] < 0.35) continue; }                                   // a road only reaches for something it is heading to
             best = { O, s: i + t, d, qx, qz }; } }
         if(!best) continue;
@@ -216,7 +216,7 @@
   /* ---------------- 4. heights: every node owns one height; roads ramp to it ---------------- */
   /* ---------------- 5. width: tapers between roads that continue into each other, flares + pads at side streets ---------------- */
   function widths(nodes){
-    for(const nd of nodes){ if(nd.skip || nd.kind !== 'J' || nd.mem.length !== 2) continue; const a = EDGES[nd.mem[0].e], b = EDGES[nd.mem[1].e]; if(a.rwy || b.rwy) continue; if(a.measured && b.measured) continue; const d = Math.abs(a.w - b.w); if(d < 0.6) continue; const nw = (a.w + b.w) / 2;
+    for(const nd of nodes){ if(nd.skip || nd.kind !== 'J' || nd.mem.length !== 2) continue; const a = EDGES[nd.mem[0].e], b = EDGES[nd.mem[1].e]; if(a.rwy || b.rwy) continue; const wa = a.W[Math.round(nd.mem[0].s)], wb = b.W[Math.round(nd.mem[1].s)]; const d = Math.abs(wa - wb); if(d < (a.measured && b.measured ? 2.5 : 0.6)) continue; const nw = (wa + wb) / 2;
       for(const m of nd.mem){ const e = EDGES[m.e], L = clamp(d * 7, 22, 80); for(let i = 0; i < e.n; i++){ const dist = Math.abs(i - m.s) * SPACING; if(dist >= L) continue; const f = 1 - sm(0, L, dist); e.W[i] = e.W[i] + (nw - e.W[i]) * f; } } }
   }
   /* ---------------- 6. JUNCTIONS: real intersection geometry ----------------
@@ -230,28 +230,43 @@
   let JUNCS = [], JGRID = new Map();
   function buildJunctions(){
     JUNCS = []; JGRID = new Map(); EDGES.forEach(e => { e.cuts = []; });
-    for(const nd of NODES){ if(nd.mem.length < 2) continue; const arms = []; let bad = false;
-      for(const m of nd.mem){ const e = EDGES[m.e]; if(e.rwy){ bad = true; break; } const s = m.s, i = clamp(Math.floor(s), 0, e.n - 2), t = s - i; if(e.BR[i] || e.BR[i + 1] || e.wet[i] || e.wet[i + 1]){ bad = true; break; }
-        let tx = e.TX[i] + (e.TX[i + 1] - e.TX[i]) * t, tz = e.TZ[i] + (e.TZ[i + 1] - e.TZ[i]) * t; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl; const hw = (e.W[i] + (e.W[i + 1] - e.W[i]) * t) / 2, add = sg => arms.push({ e: e.id, s, sign: sg, dx: tx * sg, dz: tz * sg, hw, cls: e.cls });
-        if(s < 0.6) add(1); else if(s > e.n - 1.6) add(-1); else { add(1); add(-1); } }
-      if(bad || arms.length < 3) continue; { const thr = arms.find(a => arms.some(b => b !== a && b.e === a.e && b.sign !== a.sign)); if(thr && thr.hw >= 8 && arms.every(o => o.e === thr.e || o.hw <= 0.62 * thr.hw)){                     // a small road meeting a much wider through road just ENDS at its edge: the big road stays one continuous ribbon
+    /* 1. nodes closer than 22 m are ONE intersection (a staggered junction, a slip road, a double crossing): union-find over a grid */
+    const live = NODES.filter(nd => nd.mem.length >= 2), uf = live.map((_, i) => i), f = a => { while(uf[a] !== a){ uf[a] = uf[uf[a]]; a = uf[a]; } return a; }, gr = new Map();
+    live.forEach((nd, i) => { const k = Math.floor(nd.x / 24) * 100003 + Math.floor(nd.z / 24); let l = gr.get(k); if(!l){ l = []; gr.set(k, l); } l.push(i); });
+    live.forEach((nd, i) => { const cx = Math.floor(nd.x / 24), cz = Math.floor(nd.z / 24); for(let a = cx - 1; a <= cx + 1; a++) for(let b = cz - 1; b <= cz + 1; b++){ const l = gr.get(a * 100003 + b); if(!l) continue; for(const j of l) if(j > i && Math.hypot(live[j].x - nd.x, live[j].z - nd.z) < 22) uf[f(j)] = f(i); } });
+    const clusters = new Map(); live.forEach((nd, i) => { const r = f(i); let c = clusters.get(r); if(!c){ c = []; clusters.set(r, c); } c.push(nd); });
+    for(const nodes of clusters.values()){
+      /* 2. per edge: the first and last place it touches the cluster -> the road continues beyond them as an ARM (or ends there) */
+      const per = new Map(); let bad = false;
+      for(const nd of nodes) for(const m of nd.mem){ const e = EDGES[m.e]; if(e.rwy){ bad = true; break; } const i = clamp(Math.floor(m.s), 0, e.n - 2); if(e.BR[i] || e.BR[i + 1] || e.wet[i] || e.wet[i + 1]){ bad = true; break; } let o = per.get(m.e); if(!o){ o = { lo: m.s, hi: m.s }; per.set(m.e, o); } o.lo = Math.min(o.lo, m.s); o.hi = Math.max(o.hi, m.s); }
+      if(bad) continue; const arms = [], edgeInfo = [];
+      for(const [eid, o] of per){ const e = EDGES[eid]; const mk = (s, sg) => { const i = clamp(Math.floor(s), 0, e.n - 2), t = s - i; let tx = e.TX[i] + (e.TX[i + 1] - e.TX[i]) * t, tz = e.TZ[i] + (e.TZ[i + 1] - e.TZ[i]) * t; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+          const arm = { e: eid, s, sign: sg, dx: tx * sg, dz: tz * sg, ax: e.X[i] + (e.X[i + 1] - e.X[i]) * t, az: e.Z[i] + (e.Z[i + 1] - e.Z[i]) * t, hw: (e.W[i] + (e.W[i + 1] - e.W[i]) * t) / 2, cls: e.cls }; arms.push(arm); return arm; };
+        const info = { e, lo: o.lo, hi: o.hi, fwd: null, bwd: null }; if(o.hi < e.n - 1.6) info.fwd = mk(o.hi, 1); if(o.lo > 0.6) info.bwd = mk(o.lo, -1); edgeInfo.push(info); }
+      if(arms.length < 3 || arms.length > 7 || arms.every(a => a.cls === 0)) continue;                        // dirt tracks just cross each other (a pad would only make a spiky star); more than 7 arms is a tracing tangle
+      if(nodes.length === 1){ const thr = arms.find(a => arms.some(b => b !== a && b.e === a.e && b.sign !== a.sign)); if(thr && thr.hw >= 8 && arms.every(o => o.e === thr.e || o.hw <= 0.62 * thr.hw)){            // a small road meeting a much wider through road just ENDS at its edge: the big road stays one continuous ribbon
           for(const o of arms){ if(o.e === thr.e) continue; const sinT = Math.max(0.45, Math.abs(o.dx * thr.dz - o.dz * thr.dx)), d = Math.max(0, thr.hw / sinT - 0.3), e = EDGES[o.e]; e.cuts.push(o.sign > 0 ? [o.s, walkS(e, o.s, 1, d)] : [walkS(e, o.s, -1, d), o.s]); } continue; } }
-      arms.sort((a, b) => Math.atan2(a.dz, a.dx) - Math.atan2(b.dz, b.dx)); const N = arms.length;
-      let tight = false; for(let k = 0; k < N; k++){ const a = arms[k], b = arms[(k + 1) % N]; if(a.dx * b.dx + a.dz * b.dz > 0.94){ tight = true; break; } } if(tight) continue;                 // two arms in nearly the same direction: no clean polygon, leave as plain roads
-      arms.forEach(a => { a.nx = -a.dz; a.nz = a.dx; a.r = Math.max(5, a.hw * 0.5 + 3); });
+      let cx = 0, cz = 0; arms.forEach(a => { cx += a.ax; cz += a.az; }); cx /= arms.length; cz /= arms.length;
+      arms.forEach(a => { a.ang = Math.atan2(a.az + a.dz * 6 - cz, a.ax + a.dx * 6 - cx); a.nx = -a.dz; a.nz = a.dx; a.r = Math.max(4, a.hw * 0.35 + 2.5); }); arms.sort((p, q) => p.ang - q.ang); const N = arms.length;
+      let tight = false; for(let k = 0; k < N && !tight; k++) for(let j = k + 1; j < N; j++){ const a = arms[k], b = arms[j]; if(a.dx * b.dx + a.dz * b.dz > 0.94 && Math.hypot(a.ax - b.ax, a.az - b.az) < 30){ tight = true; break; } } if(tight) continue;
       const corners = []; for(let k = 0; k < N; k++){ const a = arms[k], b = arms[(k + 1) % N], cr = a.dx * b.dz - a.dz * b.dx; let c = { fillet: false };
-        if(cr > 0.5){ const rx = -(a.nx * a.hw + b.nx * b.hw), rz = -(a.nz * a.hw + b.nz * b.hw), u = (rx * b.dz - rz * b.dx) / cr, v = (rx * a.dz - rz * a.dx) / cr;
-          if(u > 0.2 && v > 0.2 && u < 16 && v < 16){ const phi = Math.acos(clamp(a.dx * b.dx + a.dz * b.dz, -1, 1)), Rf = clamp(0.55 * Math.min(a.hw, b.hw) + 2.5, 3, 7), tl = clamp(Rf / Math.tan(phi / 2), 1.2, 16); c = { fillet: true, u, v, tl }; a.r = Math.max(a.r, u + tl + 0.8); b.r = Math.max(b.r, v + tl + 0.8); } }
+        if(cr > 0.7 && (a.dx * b.dx + a.dz * b.dz) > -0.26){ const rx = (b.ax - b.nx * b.hw) - (a.ax + a.nx * a.hw), rz = (b.az - b.nz * b.hw) - (a.az + a.nz * a.hw), u = (rx * b.dz - rz * b.dx) / cr, v = (rx * a.dz - rz * a.dx) / cr;
+          if(u > 0.2 && v > 0.2 && u < 14 && v < 14){ const phi = Math.acos(clamp(a.dx * b.dx + a.dz * b.dz, -1, 1)), Rf = clamp(0.35 * Math.min(a.hw, b.hw) + 1.5, 2, 4.5), tl = clamp(Rf / Math.tan(phi / 2), 1, 7); c = { fillet: true, u, v, tl }; a.r = Math.max(a.r, u + tl + 0.8); b.r = Math.max(b.r, v + tl + 0.8); } }
         corners.push(c); }
-      arms.forEach(a => { a.r = Math.min(a.r, 26); });
-      const cx = nd.x, cz = nd.z, pts = [];
+      arms.forEach(a => { a.r = Math.min(a.r, 22); }); const pts = [];
       for(let k = 0; k < N; k++){ const a = arms[k], b = arms[(k + 1) % N], c = corners[k];
-        pts.push(cx - a.nx * a.hw + a.dx * a.r, cz - a.nz * a.hw + a.dz * a.r, cx + a.nx * a.hw + a.dx * a.r, cz + a.nz * a.hw + a.dz * a.r);
-        if(c.fillet){ const ax = cx + a.nx * a.hw + a.dx * (c.u + c.tl), az = cz + a.nz * a.hw + a.dz * (c.u + c.tl), bx = cx - b.nx * b.hw + b.dx * (c.v + c.tl), bz = cz - b.nz * b.hw + b.dz * (c.v + c.tl), qx = cx + a.nx * a.hw + a.dx * c.u, qz = cz + a.nz * a.hw + a.dz * c.u;
-          pts.push(ax, az); for(let q = 1; q < 6; q++){ const t = q / 6, w0 = (1 - t) * (1 - t), w1 = 2 * t * (1 - t), w2 = t * t; pts.push(w0 * ax + w1 * qx + w2 * bx, w0 * az + w1 * qz + w2 * bz); } pts.push(bx, bz); } }
+        pts.push(a.ax - a.nx * a.hw + a.dx * a.r, a.az - a.nz * a.hw + a.dz * a.r, a.ax + a.nx * a.hw + a.dx * a.r, a.az + a.nz * a.hw + a.dz * a.r);
+        if(c.fillet){ const px = a.ax + a.nx * a.hw + a.dx * (c.u + c.tl), pz = a.az + a.nz * a.hw + a.dz * (c.u + c.tl), qx = b.ax - b.nx * b.hw + b.dx * (c.v + c.tl), qz = b.az - b.nz * b.hw + b.dz * (c.v + c.tl), kx = a.ax + a.nx * a.hw + a.dx * c.u, kz = a.az + a.nz * a.hw + a.dz * c.u;
+          pts.push(px, pz); for(let q = 1; q < 6; q++){ const t = q / 6, w0 = (1 - t) * (1 - t), w1 = 2 * t * (1 - t), w2 = t * t; pts.push(w0 * px + w1 * kx + w2 * qx, w0 * pz + w1 * kz + w2 * qz); } pts.push(qx, qz); } }
+      { /* a junction polygon must be a simple, plausible shape (on rough ground / odd clusters it can fold over itself): else the roads are simply left as they are */
+        const n = pts.length / 2; let area = 0; for(let i = 0; i < n; i++){ const j = (i + 1) % n; area += pts[2 * i] * pts[2 * j + 1] - pts[2 * j] * pts[2 * i + 1]; } area /= 2; let want = 0; arms.forEach(a => { want += 2 * a.hw * a.r; });
+        let simple = area > 0 && area < 3.0 * want + 150; const seg = (i) => [pts[2 * i], pts[2 * i + 1], pts[2 * ((i + 1) % n)], pts[2 * ((i + 1) % n) + 1]], ccw = (ax, az, bx, bz, cx2, cz2) => (cz2 - az) * (bx - ax) > (bz - az) * (cx2 - ax);
+        for(let i = 0; i < n && simple; i++) for(let j = i + 2; j < n; j++){ if(i === 0 && j === n - 1) continue; const p1 = seg(i), p2 = seg(j); if(ccw(p1[0], p1[1], p2[0], p2[1], p2[2], p2[3]) !== ccw(p1[2], p1[3], p2[0], p2[1], p2[2], p2[3]) && ccw(p1[0], p1[1], p1[2], p1[3], p2[0], p2[1]) !== ccw(p1[0], p1[1], p1[2], p1[3], p2[2], p2[3])){ simple = false; break; } }
+        if(!simple) continue; }
       let cls = 0; arms.forEach(a => { cls = Math.max(cls, a.cls); });
-      const jn = { id: JUNCS.length, x: cx, z: cz, cls, pts: Float32Array.from(pts), arms: arms.map(a => ({ e: a.e, sign: a.sign, dx: a.dx, dz: a.dz, hw: a.hw, r: a.r, cls: a.cls })) }; JUNCS.push(jn);
-      for(const a of arms){ const e = EDGES[a.e]; e.cuts.push(a.sign > 0 ? [a.s, walkS(e, a.s, 1, a.r)] : [walkS(e, a.s, -1, a.r), a.s]); }
+      const jn = { id: JUNCS.length, x: cx, z: cz, cls, pts: Float32Array.from(pts), arms: arms.map(a => ({ e: a.e, sign: a.sign, dx: a.dx, dz: a.dz, ax: a.ax, az: a.az, hw: a.hw, r: a.r, cls: a.cls })) }; JUNCS.push(jn);
+      /* 3. the road inside the cluster (between its first and last contact) and the first r metres of every arm are replaced by the polygon */
+      for(const info of edgeInfo){ const e = info.e; const lo = info.bwd ? walkS(e, info.lo, -1, info.bwd.r) : 0, hi = info.fwd ? walkS(e, info.hi, 1, info.fwd.r) : e.n - 1; e.cuts.push([lo, hi]); }
       const k = Math.floor(cx / 64) * 100003 + Math.floor(cz / 64); let l = JGRID.get(k); if(!l){ l = []; JGRID.set(k, l); } l.push(jn); }
     for(const e of EDGES){ if(!e.cuts.length) continue; e.cuts.sort((a, b) => a[0] - b[0]); const m = [e.cuts[0].slice()]; for(let i = 1; i < e.cuts.length; i++){ const c = e.cuts[i], l = m[m.length - 1]; if(c[0] <= l[1] + 0.02) l[1] = Math.max(l[1], c[1]); else m.push(c.slice()); } e.cuts = m; }
   }
