@@ -56,7 +56,8 @@ for ri in range(len(roads)):
         tried += 1; n = max(2, int(dist / 1.1 / 2)); ok = 0
         for t in np.linspace(0, 1, n):
             if on_road(e + (q - e) * t): ok += 1
-        if ok / n < (0.97 if behind else 0.88): continue
+        need = 0.97 if behind else (0.0 if dist <= 12 else 0.7 if dist <= 22 else 0.88)                    # forward gap <= 12 m: closed outright; 12-22 m: the reference must draw 70 % of the bridge; longer: 88 %
+        if ok / n < need: continue
         if end: roads[ri] = (np.vstack([P, q]), np.append(Wd, Wd[-1]), w10, k)
         else: roads[ri] = (np.vstack([q, P]), np.insert(Wd, 0, Wd[0]), w10, k)
         healed += 1

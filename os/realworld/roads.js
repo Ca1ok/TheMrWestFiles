@@ -60,9 +60,27 @@
         for(let k = 0, j = 0; k < n; k++){ const tt = rl[n - 1] > 0 ? rl[k] / rl[n - 1] * cl[cl.length - 1] : 0; while(j < cl.length - 2 && cl[j + 1] < tt) j++; const f = cl[j + 1] > cl[j] ? clamp((tt - cl[j]) / (cl[j + 1] - cl[j]), 0, 1) : 0; Wm[k] = clamp(pw[j] + (pw[j + 1] - pw[j]) * f, 3.4, 48); } } if(cream !== 2) for(let pass = 0; pass < 3; pass++){ const ox = Float64Array.from(X), oz = Float64Array.from(Z); for(let i = 1; i < n - 1; i++){ X[i] = 0.25 * ox[i - 1] + 0.5 * ox[i] + 0.25 * ox[i + 1]; Z[i] = 0.25 * oz[i - 1] + 0.5 * oz[i] + 0.25 * oz[i + 1]; } }       // rounds off the angular corners of the trace
       out.push({ id: out.length, w, cream, rwy: cream === 2, Wm, X, Z, n, snapTo: [new Set(), new Set()], nodes: [] });
     }
-    return dedupe(out);
+    return dedupe(splitByClass(out));
   }
 
+
+
+  /* A long road whose measured width wanders through several classes (a track that widens into a street, a street that becomes a collector) used to get ONE class from its median. It is now cut where the width settles into another class
+     (bands 5.5 / 10.5 / 15.5 / 22.5 m, 8 % hysteresis, runs under 5 samples are absorbed), so every stretch has the right lanes, markings and surface; the pieces share their end sample and are re-joined by the snap stage. */
+  function splitByClass(list){
+    const BND = [5.5, 10.5, 15.5, 22.5], out = [], band = (w, cur) => { let c = cur; if(c < 0){ c = 0; while(c < 4 && w >= BND[c]) c++; return c; } while(c < 4 && w > BND[c] * 1.08) c++; while(c > 0 && w < BND[c - 1] * 0.92) c--; return c; };
+    for(const b of list){
+      if(!b.Wm || b.rwy || b.n < 12){ out.push(b); continue; }
+      const n = b.n, sw = new Float32Array(n); for(let i = 0; i < n; i++){ const t = []; for(let k = -3; k <= 3; k++) t.push(b.Wm[Math.min(n - 1, Math.max(0, i + k))]); t.sort((p, q) => p - q); sw[i] = t[3]; }
+      const cls = new Int8Array(n); let cur = -1; for(let i = 0; i < n; i++){ cur = band(sw[i], cur); cls[i] = cur; }
+      let runs = []; for(let i = 0; i < n; i++){ if(runs.length && runs[runs.length - 1].c === cls[i]) runs[runs.length - 1].b = i; else runs.push({ a: i, b: i, c: cls[i] }); }
+      for(let again = true; again && runs.length > 1;){ again = false; for(let r = 0; r < runs.length; r++){ if(runs[r].b - runs[r].a + 1 < 5){ const t = r > 0 ? r - 1 : r + 1; if(t < r){ runs[t].b = runs[r].b; } else { runs[t].a = runs[r].a; } runs.splice(r, 1); again = true; break; } } }
+      let merged = []; for(const r of runs){ if(merged.length && merged[merged.length - 1].c === r.c) merged[merged.length - 1].b = r.b; else merged.push(r); } runs = merged;
+      if(runs.length === 1){ out.push(b); continue; }
+      for(let r = 0; r < runs.length; r++){ const a = runs[r].a, e = Math.min(n - 1, r < runs.length - 1 ? runs[r].b + 1 : runs[r].b), len = e - a + 1; if(len < 2) continue; const Wm = b.Wm.slice(a, e + 1), srt = Array.from(Wm).sort((p, q) => p - q), w = srt[srt.length >> 1];
+        out.push({ id: 0, w: clamp(w, 3.4, 48), cream: b.cream, rwy: false, Wm, X: b.X.slice(a, e + 1), Z: b.Z.slice(a, e + 1), n: len, snapTo: [new Set(), new Set()], nodes: [] }); } }
+    out.forEach((b, k) => { b.id = k; }); return out;
+  }
 
   /* The trace contains the same road several times (a carriageway traced twice, a street running along a bigger road). Where a road lies ON a bigger / longer one and runs the same way, that stretch is deleted; what remains is kept as separate pieces
      (short slivers are dropped) and the snap stage joins the pieces back to the road they used to share. */
@@ -143,8 +161,10 @@
     for(const b of B) for(let q = 0; q < b.n; q++){ const i = Math.floor(b.X[q] / LAT), j = Math.floor(b.Z[q] / LAT); add(i, j); add(i + 1, j); add(i, j + 1); add(i + 1, j + 1); }
     const N = ci.length, val = new Float32Array(N), RT = new Int32Array(N).fill(-1), UP = new Int32Array(N).fill(-1);
     for(let k = 0; k < N; k++){ val[k] = fin(ci[k], cj[k]); const r = idx.get(latKey(ci[k] + 1, cj[k])), u = idx.get(latKey(ci[k], cj[k] + 1)); if(r !== undefined) RT[k] = r; if(u !== undefined) UP[k] = u; }
-    const ini = Float32Array.from(val), DEV = 3.5, lim = 0.09 * LAT;                       // grade-limited, but never more than DEV metres away from the real ground (on a steep mountain the road then follows the slope instead of floating hundreds of metres off it)
-    for(let it = 0; it < 70; it++){ const rev = it & 1; for(let q = 0; q < N; q++){ const k = rev ? N - 1 - q : q; for(let t = 0; t < 2; t++){ const o = t ? UP[k] : RT[k]; if(o < 0) continue; const d = val[o] - val[k]; if(d > lim || d < -lim){ const ex = (Math.abs(d) - lim) / 2 * Math.sign(d); val[o] -= ex; val[k] += ex; } } } for(let k = 0; k < N; k++){ const lo = ini[k] - DEV, hi = ini[k] + DEV; if(val[k] < lo) val[k] = lo; else if(val[k] > hi) val[k] = hi; } }
+    const ini = Float32Array.from(val), gnd = new Float32Array(N), lim = 0.09 * LAT; for(let k = 0; k < N; k++) gnd[k] = rawL(ci[k], cj[k]);                       // grade-limited, but never more than DEV metres away from the real ground (on a steep mountain the road then follows the slope instead of floating hundreds of metres off it)
+    const clampAll = () => { for(let k = 0; k < N; k++){ const lo = gnd[k] - 4, hi = gnd[k] + 10; if(val[k] < lo) val[k] = lo; else if(val[k] > hi) val[k] = hi; } };          // at most 4 m of cut into a ridge and 10 m of fill / viaduct over a ravine, measured against the REAL ground
+    const gradePass = rev => { for(let q = 0; q < N; q++){ const k = rev ? N - 1 - q : q; for(let t = 0; t < 2; t++){ const o = t ? UP[k] : RT[k]; if(o < 0) continue; const d = val[o] - val[k]; if(d > lim || d < -lim){ const ex = (Math.abs(d) - lim) / 2 * Math.sign(d); val[o] -= ex; val[k] += ex; } } } };
+    for(let it = 0; it < 70; it++){ clampAll(); gradePass(it & 1); }                             // the grade limit has the LAST word: where the ground is a cliff the road becomes a viaduct / cut instead of a wall
     SOLV = { idx, val };
   }
   const solved = (i, j) => { const k = SOLV.idx.get(latKey(i, j)); return k === undefined ? fin(i, j) : SOLV.val[k]; };
@@ -174,10 +194,16 @@
       for(let pass = 0; pass < 2; pass++){ const o = Float32Array.from(e.W); for(let i = 1; i < n - 1; i++) e.W[i] = Math.min(o[i], 0.25 * o[i - 1] + 0.5 * o[i] + 0.25 * o[i + 1] + 0.01); } }          // a fat road cannot fold over its own bend (the pie-shaped discs)
     for(const e of EDGES){ if(e.rwy || !e.measured) continue; const n = e.n, o = Float32Array.from(e.W); for(let i = 1; i < n - 1; i++){ const a = o[i - 1], b = o[i], c = o[i + 1]; e.W[i] = Math.max(Math.min(a, b), Math.min(Math.max(a, b), c)); }          // measured widths: median of 3, then at most 1.4 m of change per 8 m (a road narrows and widens smoothly)
       for(let pass = 0; pass < 3; pass++){ for(let i = 1; i < n; i++) e.W[i] = Math.max(e.W[i - 1] - 1.4, Math.min(e.W[i - 1] + 1.4, e.W[i])); for(let i = n - 2; i >= 0; i--) e.W[i] = Math.max(e.W[i + 1] - 1.4, Math.min(e.W[i + 1] + 1.4, e.W[i])); } }
+    for(const e of EDGES){ if(e.rwy) continue; for(let it = 0; it < 120; it++){ let ch = 0; for(let q = 1; q < e.n; q++){ const b = it & 1 ? e.n - q : q, a = b - 1, lim = 0.45 * (Math.hypot(e.X[b] - e.X[a], e.Z[b] - e.Z[a]) || SPACING), d = e.H[b] - e.H[a]; if(Math.abs(d) > lim){ const ex = (Math.abs(d) - lim) / 2 * Math.sign(d); e.H[b] -= ex; e.H[a] += ex; ch = 1; } } if(!ch) break; } }          // last word: a road face on a sea cliff becomes a steep ramp (<= 45 %), never a wall
     widths(cross.flat);
     for(const e of EDGES){ for(let i = 0; i < e.n; i++) e.BR[i] = (e.wet[i] || (e.H[i] - e.raw[i]) > 3.2) && !e.rwy ? 1 : 0; if(e.rwy) continue;
       for(let i = 1; i < e.n - 1; i++) if(!e.BR[i] && e.BR[i - 1] && e.BR[i + 1]) e.BR[i] = 1; }
     for(const c of cross.sep) for(const e of [c.U]){ const hl = Math.ceil(c.hwL / SPACING) + 2; for(let i = Math.max(0, Math.floor(c.sU) - hl); i <= Math.min(e.n - 1, Math.ceil(c.sU) + hl); i++) e.BR[i] = 1; }     // the deck over a crossing is always a bridge
+    /* MATERIAL: the reference draws a 4-5 m lane in a town exactly like a street, so a narrow road is only a dirt TRACK out in the country: it becomes asphalt when it sits in a built-up area (many junctions around) or is a short link between two real roads */
+    { const dg = new Map(), K = (a, b) => a * 100003 + b; for(const nd of NODES){ const k = K(Math.floor(nd.x / 100), Math.floor(nd.z / 100)); dg.set(k, (dg.get(k) || 0) + 1); }
+      const dens = (x, z) => { let c = 0; const cx = Math.floor(x / 100), cz = Math.floor(z / 100); for(let a = cx - 1; a <= cx + 1; a++) for(let b = cz - 1; b <= cz + 1; b++) c += dg.get(K(a, b)) || 0; return c; };
+      for(const e of EDGES){ if(!e.path || e.rwy) continue; const m = e.n >> 1; let big = 0; for(const id of e.nodes){ const nd = NODES[id]; for(const q of nd.mem) if(q.e !== e.id && !EDGES[q.e].path) { big++; break; } }
+        if(dens(e.X[m], e.Z[m]) >= 9 || (big >= 2 && e.n * SPACING < 260)) e.path = false; } }
     buildJunctions();
     for(const e of EDGES){ for(let i = 0; i < e.n; i++){ e.x0 = Math.min(e.x0, e.X[i]); e.x1 = Math.max(e.x1, e.X[i]); e.z0 = Math.min(e.z0, e.Z[i]); e.z1 = Math.max(e.z1, e.Z[i]); } }
     for(const e of EDGES){ let mx = 0; for(let i = 0; i < e.n; i++) mx = Math.max(mx, e.W[i]); e.hwMax = mx / 2; const reach = e.hwMax + 16, n = e.n, X = e.X, Z = e.Z;
@@ -241,16 +267,16 @@
       for(const nd of nodes) for(const m of nd.mem){ const e = EDGES[m.e]; if(e.rwy){ bad = true; break; } const i = clamp(Math.floor(m.s), 0, e.n - 2); if(e.BR[i] || e.BR[i + 1] || e.wet[i] || e.wet[i + 1]){ bad = true; break; } let o = per.get(m.e); if(!o){ o = { lo: m.s, hi: m.s }; per.set(m.e, o); } o.lo = Math.min(o.lo, m.s); o.hi = Math.max(o.hi, m.s); }
       if(bad) continue; const arms = [], edgeInfo = [];
       for(const [eid, o] of per){ const e = EDGES[eid]; const mk = (s, sg) => { const i = clamp(Math.floor(s), 0, e.n - 2), t = s - i; let tx = e.TX[i] + (e.TX[i + 1] - e.TX[i]) * t, tz = e.TZ[i] + (e.TZ[i + 1] - e.TZ[i]) * t; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
-          const arm = { e: eid, s, sign: sg, dx: tx * sg, dz: tz * sg, ax: e.X[i] + (e.X[i + 1] - e.X[i]) * t, az: e.Z[i] + (e.Z[i + 1] - e.Z[i]) * t, hw: (e.W[i] + (e.W[i + 1] - e.W[i]) * t) / 2, cls: e.cls }; arms.push(arm); return arm; };
+          const arm = { e: eid, s, sign: sg, dx: tx * sg, dz: tz * sg, ax: e.X[i] + (e.X[i + 1] - e.X[i]) * t, az: e.Z[i] + (e.Z[i + 1] - e.Z[i]) * t, hw: (e.W[i] + (e.W[i + 1] - e.W[i]) * t) / 2, cls: e.path ? 0 : Math.max(1, e.cls) }; arms.push(arm); return arm; };
         const info = { e, lo: o.lo, hi: o.hi, fwd: null, bwd: null }; if(o.hi < e.n - 1.6) info.fwd = mk(o.hi, 1); if(o.lo > 0.6) info.bwd = mk(o.lo, -1); edgeInfo.push(info); }
-      if(arms.length < 3 || arms.length > 7 || arms.every(a => a.cls === 0)) continue;                        // dirt tracks just cross each other (a pad would only make a spiky star); more than 7 arms is a tracing tangle
+      if(arms.length < 3 || arms.length > 10 || arms.every(a => a.cls === 0)) continue;                        // dirt tracks just cross each other (a pad would only make a spiky star)
       if(nodes.length === 1){ const thr = arms.find(a => arms.some(b => b !== a && b.e === a.e && b.sign !== a.sign)); if(thr && thr.hw >= 8 && arms.every(o => o.e === thr.e || o.hw <= 0.62 * thr.hw)){            // a small road meeting a much wider through road just ENDS at its edge: the big road stays one continuous ribbon
           for(const o of arms){ if(o.e === thr.e) continue; const sinT = Math.max(0.45, Math.abs(o.dx * thr.dz - o.dz * thr.dx)), d = Math.max(0, thr.hw / sinT - 0.3), e = EDGES[o.e]; e.cuts.push(o.sign > 0 ? [o.s, walkS(e, o.s, 1, d)] : [walkS(e, o.s, -1, d), o.s]); } continue; } }
       let cx = 0, cz = 0; arms.forEach(a => { cx += a.ax; cz += a.az; }); cx /= arms.length; cz /= arms.length;
       arms.forEach(a => { a.ang = Math.atan2(a.az + a.dz * 6 - cz, a.ax + a.dx * 6 - cx); a.nx = -a.dz; a.nz = a.dx; a.r = Math.max(4, a.hw * 0.35 + 2.5); }); arms.sort((p, q) => p.ang - q.ang); const N = arms.length;
-      let tight = false; for(let k = 0; k < N && !tight; k++) for(let j = k + 1; j < N; j++){ const a = arms[k], b = arms[j]; if(a.dx * b.dx + a.dz * b.dz > 0.94 && Math.hypot(a.ax - b.ax, a.az - b.az) < 30){ tight = true; break; } } if(tight) continue;
+      let tight = N > 7; for(let k = 0; k < N && !tight; k++) for(let j = k + 1; j < N; j++){ const a = arms[k], b = arms[j]; if(a.dx * b.dx + a.dz * b.dz > 0.94 && Math.hypot(a.ax - b.ax, a.az - b.az) < 30){ tight = true; break; } }          // tight forks and tangles get the safe convex-hull pad below
       const corners = []; for(let k = 0; k < N; k++){ const a = arms[k], b = arms[(k + 1) % N], cr = a.dx * b.dz - a.dz * b.dx; let c = { fillet: false };
-        if(cr > 0.7 && (a.dx * b.dx + a.dz * b.dz) > -0.26){ const rx = (b.ax - b.nx * b.hw) - (a.ax + a.nx * a.hw), rz = (b.az - b.nz * b.hw) - (a.az + a.nz * a.hw), u = (rx * b.dz - rz * b.dx) / cr, v = (rx * a.dz - rz * a.dx) / cr;
+        if(!tight && cr > 0.7 && (a.dx * b.dx + a.dz * b.dz) > -0.26){ const rx = (b.ax - b.nx * b.hw) - (a.ax + a.nx * a.hw), rz = (b.az - b.nz * b.hw) - (a.az + a.nz * a.hw), u = (rx * b.dz - rz * b.dx) / cr, v = (rx * a.dz - rz * a.dx) / cr;
           if(u > 0.2 && v > 0.2 && u < 14 && v < 14){ const phi = Math.acos(clamp(a.dx * b.dx + a.dz * b.dz, -1, 1)), Rf = clamp(0.35 * Math.min(a.hw, b.hw) + 1.5, 2, 4.5), tl = clamp(Rf / Math.tan(phi / 2), 1, 7); c = { fillet: true, u, v, tl }; a.r = Math.max(a.r, u + tl + 0.8); b.r = Math.max(b.r, v + tl + 0.8); } }
         corners.push(c); }
       arms.forEach(a => { a.r = Math.min(a.r, 22); }); const pts = [];
@@ -262,7 +288,11 @@
         const n = pts.length / 2; let area = 0; for(let i = 0; i < n; i++){ const j = (i + 1) % n; area += pts[2 * i] * pts[2 * j + 1] - pts[2 * j] * pts[2 * i + 1]; } area /= 2; let want = 0; arms.forEach(a => { want += 2 * a.hw * a.r; });
         let simple = area > 0 && area < 3.0 * want + 150; const seg = (i) => [pts[2 * i], pts[2 * i + 1], pts[2 * ((i + 1) % n)], pts[2 * ((i + 1) % n) + 1]], ccw = (ax, az, bx, bz, cx2, cz2) => (cz2 - az) * (bx - ax) > (bz - az) * (cx2 - ax);
         for(let i = 0; i < n && simple; i++) for(let j = i + 2; j < n; j++){ if(i === 0 && j === n - 1) continue; const p1 = seg(i), p2 = seg(j); if(ccw(p1[0], p1[1], p2[0], p2[1], p2[2], p2[3]) !== ccw(p1[2], p1[3], p2[0], p2[1], p2[2], p2[3]) && ccw(p1[0], p1[1], p1[2], p1[3], p2[0], p2[1]) !== ccw(p1[0], p1[1], p1[2], p1[3], p2[2], p2[3])){ simple = false; break; } }
-        if(!simple) continue; }
+        if(!simple || tight){ const P = []; for(const a of arms) for(const sg of [-1, 1]){ P.push([a.ax + sg * a.nx * a.hw, a.az + sg * a.nz * a.hw], [a.ax + sg * a.nx * a.hw + a.dx * a.r, a.az + sg * a.nz * a.hw + a.dz * a.r]); }
+          P.sort((p, q) => p[0] - q[0] || p[1] - q[1]); const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), lo = [], up = [];
+          for(const p of P){ while(lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); } for(let i = P.length - 1; i >= 0; i--){ const p = P[i]; while(up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
+          const H = lo.slice(0, -1).concat(up.slice(0, -1)); let ha = 0; for(let i = 0; i < H.length; i++){ const j = (i + 1) % H.length; ha += H[i][0] * H[j][1] - H[j][0] * H[i][1]; } ha /= 2;
+          if(ha > 0 && ha < 6 * want + 300){ pts.length = 0; for(const q of H) pts.push(q[0], q[1]); } else continue; } }
       let cls = 0; arms.forEach(a => { cls = Math.max(cls, a.cls); });
       const jn = { id: JUNCS.length, x: cx, z: cz, cls, pts: Float32Array.from(pts), arms: arms.map(a => ({ e: a.e, sign: a.sign, dx: a.dx, dz: a.dz, ax: a.ax, az: a.az, hw: a.hw, r: a.r, cls: a.cls })) }; JUNCS.push(jn);
       /* 3. the road inside the cluster (between its first and last contact) and the first r metres of every arm are replaced by the polygon */
