@@ -33,14 +33,19 @@
   }
   const list = (cx, cz) => { load(); return CHK.get(cx * 100003 + cz) || []; };
   /* the 4 corners / outline of the footprint as placed (world) */
-  function outline(F, X, Z){ if(F.poly){ const dx = X - F.x, dz = Z - F.z; return F.poly.map(q => [q[0] + dx, q[1] + dz]); } const c = Math.cos(F.ang), s = Math.sin(F.ang), a = F.w / 2, b = F.d / 2; return [[-a, -b], [a, -b], [a, b], [-a, b]].map(q => [X + q[0] * c - q[1] * s, Z + q[0] * s + q[1] * c]); }
+  function outline(F, X, Z, sc){ sc = sc || 1; if(F.poly){ const dx = X - F.x, dz = Z - F.z; return F.poly.map(q => [F.x + (q[0] - F.x) * sc + dx, F.z + (q[1] - F.z) * sc + dz]); } const c = Math.cos(F.ang), s = Math.sin(F.ang), a = F.w / 2 * sc, b = F.d / 2 * sc; return [[-a, -b], [a, -b], [a, b], [-a, b]].map(q => [X + q[0] * c - q[1] * s, Z + q[0] * s + q[1] * c]); }
   const inPoly = (pts, x, z) => { let c = false; for(let i = 0, j = pts.length - 1; i < pts.length; j = i++){ const a = pts[i], b = pts[j]; if((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
-  /* is (x, z) inside (or within `pad` m of) any building? uses the reference footprints, not the placed ones (trees / props stay out of every footprint even where a road later hides one) */
-  function inside(x, z, pad){
+  /* is (x, z) inside (or within `pad` m of) any building? REFERENCE footprints only (see insideAny for the infill too) */
+  function insideRef(x, z, pad){
     load(); pad = pad || 0; const cx = Math.floor(x / CH), cz = Math.floor(z / CH);
     for(let a = cx - 1; a <= cx + 1; a++) for(let b = cz - 1; b <= cz + 1; b++){ const l = CHK.get(a * 100003 + b); if(!l) continue;
       for(const F of l){ if(F.poly){ if(x < F.bb[0] - pad || x > F.bb[2] + pad || z < F.bb[1] - pad || z > F.bb[3] + pad) continue; if(inPoly(F.poly, x, z)) return true; if(pad > 0){ for(let i = 0; i < F.poly.length; i++){ const p = F.poly[i], q = F.poly[(i + 1) % F.poly.length]; if(segDist(x, z, p[0], p[1], q[0], q[1]) < pad) return true; } } continue; }
         const dx = x - F.x, dz = z - F.z, R = Math.hypot(F.w, F.d) / 2 + pad; if(dx * dx + dz * dz > R * R) continue; const c = Math.cos(F.ang), s = Math.sin(F.ang), u = dx * c + dz * s, v = -dx * s + dz * c; if(Math.abs(u) <= F.w / 2 + pad && Math.abs(v) <= F.d / 2 + pad) return true; } }
+    return false;
+  }
+  function inside(x, z, pad){
+    if(insideRef(x, z, pad)) return true; pad = pad || 0; const cx = Math.floor(x / CH), cz = Math.floor(z / CH);
+    for(let a = cx - 1; a <= cx + 1; a++) for(let b = cz - 1; b <= cz + 1; b++) for(const F of infill(a, b)){ const dx = x - F.x, dz = z - F.z, R = Math.hypot(F.w, F.d) / 2 + pad; if(dx * dx + dz * dz > R * R) continue; const c = Math.cos(F.ang), s = Math.sin(F.ang), u = dx * c + dz * s, v = -dx * s + dz * c; if(Math.abs(u) <= F.w / 2 + pad && Math.abs(v) <= F.d / 2 + pad) return true; }
     return false;
   }
   function segDist(x, z, ax, az, bx, bz){ const dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz || 1; let t = ((x - ax) * dx + (z - az) * dz) / L; t = clamp(t, 0, 1); return Math.hypot(x - ax - dx * t, z - az - dz * t); }
@@ -69,24 +74,54 @@
   const clearance = (x, z) => { const n = nearest(x, z, 40); return n ? n.c : 99; };
   const SIDEWALK = 1.6;
   /* the outline sampled every ~3 m: used to test a building against the roads */
-  function ringPts(F, X, Z){ const o = outline(F, X, Z), pts = [[X, Z]]; for(let i = 0; i < o.length; i++){ const a = o[i], b = o[(i + 1) % o.length], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 3)); for(let k = 0; k < n; k++) pts.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); } return pts; }
-  /* PLACEMENT: where the building actually stands now, which way it faces. Cached per footprint until the roads change. */
+  function ringPts(F, X, Z, sc){ const o = outline(F, X, Z, sc), pts = [[X, Z]]; for(let i = 0; i < o.length; i++){ const a = o[i], b = o[(i + 1) % o.length], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 3)); for(let k = 0; k < n; k++) pts.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); } return pts; }
+  /* PLACEMENT: where the building actually stands now, which way it faces. Cached per footprint until the roads change.
+   * A road that now crosses it pushes it clear (<= 7 m); if that is not enough it is shrunk to 80 % / 62 % and tried again; only then is it hidden. */
   function place(F){
     roadIndex(); if(F._pl && F._plRev === REV) return F._pl;
-    const pl = { X: F.x, Z: F.z, hidden: false, shift: 0, N: [0, 1], near: null, door: 0 };
-    /* 1. push clear of any road that now crosses it (the roads may have been moved): away from the offending street, at most 7 m, else hidden */
-    for(let it = 0; it < 4; it++){ const pts = ringPts(F, pl.X, pl.Z); let worst = 0, wx = 0, wz = 0;
-      for(const p of pts){ const n = nearest(p[0], p[1], 14); if(!n) continue; const need = 0.6 - n.c; if(need > worst){ worst = need; const dd = Math.hypot(p[0] - n.px, p[1] - n.pz) || 1; wx = (p[0] - n.px) / dd; wz = (p[1] - n.pz) / dd; if(n.c < 0 && it === 0) { /* sample is on the asphalt: push along the line from the centre line */ } } }
-      if(worst <= 0) break; pl.X += wx * (worst + 0.2); pl.Z += wz * (worst + 0.2); pl.shift = Math.hypot(pl.X - F.x, pl.Z - F.z); if(pl.shift > 7){ pl.hidden = true; break; } }
-    if(!pl.hidden){ const pts = ringPts(F, pl.X, pl.Z); for(const p of pts){ const n = nearest(p[0], p[1], 6); if(n && n.c < 0.2){ pl.hidden = true; break; } } }
-    /* 2. face the nearest REAL street (not a freeway or a bare track if anything better is around): choose the building face whose outward normal points at it best */
+    const pl = { X: F.x, Z: F.z, hidden: true, shift: 0, N: [0, 1], near: null, door: 0, sc: 1 };
+    for(const sc of (F.infill ? [1] : [1, 0.8, 0.62])){
+      pl.X = F.x; pl.Z = F.z; pl.shift = 0; pl.hidden = false; pl.sc = sc;
+      for(let it = 0; it < 4; it++){ const pts = ringPts(F, pl.X, pl.Z, sc); let worst = 0, wx = 0, wz = 0;
+        for(const p of pts){ const n = nearest(p[0], p[1], 14); if(!n) continue; const need = 0.6 - n.c; if(need > worst){ worst = need; const dd = Math.hypot(p[0] - n.px, p[1] - n.pz) || 1; wx = (p[0] - n.px) / dd; wz = (p[1] - n.pz) / dd; } }
+        if(worst <= 0) break; pl.X += wx * (worst + 0.2); pl.Z += wz * (worst + 0.2); pl.shift = Math.hypot(pl.X - F.x, pl.Z - F.z); if(pl.shift > 7){ pl.hidden = true; break; } }
+      if(!pl.hidden){ for(const p of ringPts(F, pl.X, pl.Z, sc)){ const n = nearest(p[0], p[1], 6); if(n && n.c < 0.2){ pl.hidden = true; break; } } }
+      if(!pl.hidden) break; }
+    /* face the nearest REAL street (not a freeway or a bare track if anything better is around): choose the building face whose outward normal points at it best */
     let nr = nearest(pl.X, pl.Z, 70, 1, 3) || nearest(pl.X, pl.Z, 90, 0, 4); if(nr && nr.cls === 0 && F.dens > 0.15){ const alt = nearest(pl.X, pl.Z, 60, 1, 3); if(alt) nr = alt; }
-    pl.near = nr; let tx = nr ? nr.px - pl.X : 0, tz = nr ? nr.pz - pl.Z : 1; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
-    if(F.poly){ /* polygon: the front is the edge nearest the street */ let bi = 0, bd = 1e12; const o = outline(F, pl.X, pl.Z); for(let i = 0; i < o.length; i++){ const a = o[i], b = o[(i + 1) % o.length]; const d = nr ? segDist(nr.px, nr.pz, a[0], a[1], b[0], b[1]) : 0; if(d < bd){ bd = d; bi = i; } } pl.door = bi; pl.N = [tx, tz]; pl.yaw = Math.atan2(-tz, tx) ; pl.w = F.w; pl.d = F.d; }
-    else { const c = Math.cos(F.ang), s = Math.sin(F.ang), cand = [[-s, c, 0.12, 1], [s, -c, 0.12, 1], [c, s, 0, 0], [-c, -s, 0, 0]]; let best = -9, bn = cand[0]; for(const q of cand){ const sc = q[0] * tx + q[1] * tz + q[2] + (nr ? 0 : q[3] * 0.1 * (1 + (rnd(F.id, 5) > 0.5 ? 0 : -2))); if(sc > best){ best = sc; bn = q; } }
-      pl.N = [bn[0], bn[1]]; const longFace = bn[3] === 1; pl.w = longFace ? F.w : F.d; pl.d = longFace ? F.d : F.w; pl.yaw = Math.atan2(-bn[0], bn[1]); }
+    pl.near = nr; let tx = nr ? nr.px - pl.X : 0, tz = nr ? nr.pz - pl.Z : 1; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl; const sc = pl.sc;
+    if(F.poly){ let bi = 0, bd = 1e12; const o = outline(F, pl.X, pl.Z, sc); for(let i = 0; i < o.length; i++){ const a = o[i], b = o[(i + 1) % o.length]; const d = nr ? segDist(nr.px, nr.pz, a[0], a[1], b[0], b[1]) : 0; if(d < bd){ bd = d; bi = i; } } pl.door = bi; pl.N = [tx, tz]; pl.yaw = Math.atan2(-tz, tx); pl.w = F.w * sc; pl.d = F.d * sc; }
+    else { const c = Math.cos(F.ang), s = Math.sin(F.ang), cand = [[-s, c, 0.12, 1], [s, -c, 0.12, 1], [c, s, 0, 0], [-c, -s, 0, 0]]; let best = -9, bn = cand[0]; for(const q of cand){ const scr = q[0] * tx + q[1] * tz + q[2] + (nr ? 0 : q[3] * 0.1 * (1 + (rnd(F.id, 5) > 0.5 ? 0 : -2))); if(scr > best){ best = scr; bn = q; } }
+      pl.N = [bn[0], bn[1]]; const longFace = bn[3] === 1; pl.w = (longFace ? F.w : F.d) * sc; pl.d = (longFace ? F.d : F.w) * sc; pl.yaw = Math.atan2(-bn[0], bn[1]); }
     F._pl = pl; F._plRev = REV; return pl;
   }
+
+  /* ============================== INFILL: the frontage the reference leaves empty ============================== */
+  /* The reference only draws SOME buildings of a town. In the built-up ground (the picture's city fill) every ordinary street gets a row of lots on both sides: houses in the suburbs, shops and
+   * flats where the reference is dense. Candidates sit at fixed steps along each road edge (hash of edge + sample), so they are a pure function of the roads: edit the roads and the rows follow.
+   * A candidate is dropped if it touches a reference footprint, a road, water or a steep bank, or if a higher-priority candidate overlaps it (non-recursive, so neighbouring chunks agree). */
+  /* oriented rectangles A and B closer than `gap` m (separating-axis test) */
+  function rectsHit(A, B, gap){ const ax = [Math.cos(A.ang), Math.sin(A.ang)], bx = [Math.cos(B.ang), Math.sin(B.ang)], axes = [ax, [-ax[1], ax[0]], bx, [-bx[1], bx[0]]], dx = B.x - A.x, dz = B.z - A.z;
+    for(const a of axes){ const pa = Math.abs(ax[0] * a[0] + ax[1] * a[1]) * A.w / 2 + Math.abs(-ax[1] * a[0] + ax[0] * a[1]) * A.d / 2, pb = Math.abs(bx[0] * a[0] + bx[1] * a[1]) * B.w / 2 + Math.abs(-bx[1] * a[0] + bx[0] * a[1]) * B.d / 2; if(Math.abs(dx * a[0] + dz * a[1]) > pa + pb + gap) return false; } return true; }
+  const INF = new Map();
+  function infill(cx, cz){
+    const I = roadIndex(); if(!I || !DATA || !DATA.urban) return []; const key = cx * 100003 + cz, hit = INF.get(key); if(hit && hit.rev === REV) return hit.list;
+    load(); const M = 44, x0 = cx * CH - M, x1 = (cx + 1) * CH + M, z0 = cz * CH - M, z1 = (cz + 1) * CH + M, cands = [], P = 12.5, E = I.E;
+    for(let gi = Math.floor(x0 / P); gi * P < x1; gi++) for(let gj = Math.floor(z0 / P); gj * P < z1; gj++){ const k = hh(gi * 7 + 3, gj * 13 + 5), X = gi * P + (rnd(k, 1) - 0.5) * 9, Z = gj * P + (rnd(k, 2) - 0.5) * 9;
+      if(Math.floor(X / CH) < cx - 1 || Math.floor(X / CH) > cx + 1 || Math.floor(Z / CH) < cz - 1 || Math.floor(Z / CH) > cz + 1) continue;
+      const ub = urbanAmt(X, Z); if(ub < 0.5) continue; const dn = density(X, Z); if(rnd(k, 3) > 0.8 + 0.18 * sm(0.08, 0.3, dn)) continue;
+      const nr = nearest(X, Z, 64, 1, 3); if(!nr || nr.c < 2.6) continue; const e = E[nr.ei]; let w, d;
+      if(dn > 0.3){ w = 13 + rnd(k, 4) * 5; d = 12 + rnd(k, 5) * 5; } else if(dn > 0.15){ w = 11 + rnd(k, 4) * 4; d = 10 + rnd(k, 5) * 4; } else { w = 9 + rnd(k, 4) * 4; d = 8 + rnd(k, 5) * 3; }
+      const F = { x: X, z: Z, w, d, ang: Math.atan2(e.TZ[nr.i], e.TX[nr.i]), area: w * d, shade: rnd(k, 6) < 0.4 ? 1 : 0, dens: Math.max(dn, 0.04), zone: 0, urban: ub, poly: null, id: k, infill: true, pri: hh(k, 99) };
+      if(T.land(X, Z) < 0.5) continue; let bad = false; const pts = ringPts(F, X, Z, 1);
+      for(const p of pts){ if(insideRef(p[0], p[1], 1.1)){ bad = true; break; } const n = nearest(p[0], p[1], 10); if(n && n.c < 0.9){ bad = true; break; } } if(bad) continue;
+      let lo = 1e9, hi = -1e9; for(const p of pts){ const y = T.height(p[0], p[1]); if(y < lo) lo = y; if(y > hi) hi = y; } if(hi - lo > 3.2) continue; cands.push(F); }
+    const list = []; for(const F of cands){ if(Math.floor(F.x / CH) !== cx || Math.floor(F.z / CH) !== cz) continue; let beaten = false, ra = Math.hypot(F.w, F.d) / 2;
+      for(const G of cands){ if(G === F || G.pri < F.pri || (G.pri === F.pri && G.id <= F.id)) continue; const rb = Math.hypot(G.w, G.d) / 2; if((G.x - F.x) ** 2 + (G.z - F.z) ** 2 > (ra + rb + 2) ** 2) continue; if(rectsHit(F, G, 1.6)){ beaten = true; break; } } if(!beaten) list.push(F); }
+    INF.set(key, { rev: REV, list }); return list;
+  }
+  const all = (cx, cz) => { const a = list(cx, cz), b = infill(cx, cz); return b.length ? a.concat(b) : a; };
+
   const setRoads = R => { ROADS = R; RI = null; refresh(); };
   function refresh(){ REV++; RI = null; if(FP) FP.forEach(F => { F._pl = null; }); }
 
@@ -131,7 +166,7 @@
       case 'shop': fl = 1 + (r(13) < 0.5 ? 1 : 0) + (city > 0.45 && r(14) < 0.35 ? 1 : 0); fh = 3.6; break;
       case 'apt': fl = 3 + Math.round(city * 6 * r(15)) + (r(16) > 0.75 ? 1 : 0); if(F.poly) fl = Math.max(fl, 3); break;
       case 'block': fl = 5 + Math.round(city * 9 * (0.25 + 0.75 * r(17))); fh = 3.5; break;
-      case 'tower': { fl = Math.round(clamp(9 + city * city * 27 * (0.15 + 0.85 * r(18) * r(18)) + (A > 3000 ? 3 : 0), 9, (S * 5 + 18) / 3.7)); fh = 3.7; break; }
+      case 'tower': { fl = Math.round(clamp(9 + city * city * 36 * (0.12 + 0.88 * r(18) * r(18)) + (A > 3000 ? 3 : 0), 9, (S * 5 + 18) / 3.7)); fh = 3.7; break; }
       case 'podium': { fl = Math.round(clamp(6 + city * city * 28 * (0.2 + 0.8 * r(19) * r(19)), 6, 34)); fh = 3.7; break; }
       case 'industrial': fl = 1; fh = 7 + r(20) * 5; break;
       case 'bigbox': fl = 1; fh = 9 + r(21) * 6; if(A > 25000) fh = 14 + r(21) * 8; break;
@@ -145,5 +180,5 @@
     return F._d = { kind, fl, fh, h, glassy, pal, seed: id, city, el, tall: h >= 25 };
   }
 
-  return { urbanAmt, describe, WALL_RES, ROOF_RES, _internal: { REVN: () => REV, hh, rnd, clamp, sm, nearest, outline, inPoly, segDist, roadIndex, TAU, FH, getR, load, ringPts }, M, T, CH, list, inside, density, place, setRoads, refresh, footprints: () => load(), clearance, nearest, outline, rnd, hh, sm, clamp };
+  return { infill, all, urbanAmt, describe, WALL_RES, ROOF_RES, _internal: { REVN: () => REV, hh, rnd, clamp, sm, nearest, outline, inPoly, segDist, roadIndex, TAU, FH, getR, load, ringPts }, M, T, CH, list, inside, density, place, setRoads, refresh, footprints: () => load(), clearance, nearest, outline, rnd, hh, sm, clamp };
 });

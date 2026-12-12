@@ -11,11 +11,17 @@ const dtn = F.filter(f => f.dens > 0.35).map(f => WB.describe(f).h), rur = F.fil
 const cnt = new Map(); F.forEach(f => { const k = Math.floor(f.x / 128) + ',' + Math.floor(f.z / 128); cnt.set(k, (cnt.get(k) || 0) + 1); }); const [bk] = [...cnt].sort((a, b) => b[1] - a[1])[0]; const [cx, cz] = bk.split(',').map(Number), mx = (cx + 0.5) * 128, mz = (cz + 0.5) * 128;
 const build = lod => { const mb = new MB(16384), cols = [], st = {}; let n = 0; for(let a = cx - 1; a <= cx + 1; a++) for(let b = cz - 1; b <= cz + 1; b++) n += WK.chunk(mb, a * 128, b * 128, lod, cols, st); return { n, v: mb.finish().n, cols }; };
 for(const lod of [0, 1, 2, 3, 4]) { const r = build(lod); ok(r.v >= 0 && (lod === 3 || r.n > 10), 'lod ' + lod + ': ' + r.n + ' buildings, ' + r.v + ' vertices'); }
-const audit = () => { let hidden = 0, bad = 0, faceOk = 0, faced = 0, shifted = 0; for(let a = cx - 1; a <= cx + 1; a++) for(let b = cz - 1; b <= cz + 1; b++) for(const f of WB.list(a, b)){ const pl = WB.place(f); if(pl.hidden){ hidden++; continue; } if(pl.shift > 0) shifted++;
-    for(const q of WB._internal.ringPts(f, pl.X, pl.Z)){ const n = WB.nearest(q[0], q[1], 8); if(n && n.c < 0.1){ bad++; break; } }
+const audit = () => { let hidden = 0, bad = 0, faceOk = 0, faced = 0, shifted = 0; for(let a = cx - 1; a <= cx + 1; a++) for(let b = cz - 1; b <= cz + 1; b++) for(const f of WB.all(a, b)){ const pl = WB.place(f); if(pl.hidden){ hidden++; continue; } if(pl.shift > 0) shifted++;
+    for(const q of WB._internal.ringPts(f, pl.X, pl.Z, pl.sc)){ const n = WB.nearest(q[0], q[1], 8); if(n && n.c < 0.1){ bad++; break; } }
     if(pl.near && pl.near.c < 40){ faced++; const tx = pl.near.px - pl.X, tz = pl.near.pz - pl.Z, l = Math.hypot(tx, tz) || 1; if((tx * pl.N[0] + tz * pl.N[1]) / l > 0.2) faceOk++; } } return { hidden, bad, faceOk, faced, shifted }; };
 const a0 = audit(); ok(a0.bad === 0, 'no building stands on an asphalt edge: ' + JSON.stringify(a0)); ok(a0.faceOk / Math.max(1, a0.faced) > 0.85, 'fronts face the nearest street: ' + a0.faceOk + '/' + a0.faced);
 const doorBefore = new Map(); for(let a = cx - 1; a <= cx + 1; a++) for(let b = cz - 1; b <= cz + 1; b++) for(const f of WB.list(a, b)) doorBefore.set(f.i, WB.place(f).N.slice());
+const inf = []; for(let a = cx - 1; a <= cx + 1; a++) for(let b = cz - 1; b <= cz + 1; b++) inf.push(...WB.infill(a, b)); const refN = [].concat(...[-1, 0, 1].map(da => [-1, 0, 1].map(db => WB.list(cx + da, cz + db).length))).reduce((x, y) => x + y, 0);
+ok(inf.length > refN * 0.4, 'infill adds buildings along built-up streets: +' + inf.length + ' on ' + refN + ' reference ones');
+let ov = 0; for(const A of inf) for(const B of inf) if(A !== B && Math.hypot(A.x - B.x, A.z - B.z) < 0.5 * (Math.min(A.w, A.d) / 2 + Math.min(B.w, B.d) / 2)) ov++; ok(ov === 0, 'no two infill lots overlap');
+ok(inf.every(f => !WB.footprints().some(g => Math.hypot(g.x - f.x, g.z - f.z) < 3)), 'no infill lot sits on a reference footprint');
+const c1 = WB.infill(cx, cz).map(f => f.id).join(), c2 = WB.infill(cx, cz).map(f => f.id).join(); ok(c1 === c2, 'infill is deterministic');
+const mbc = new MB(65536); const nc = WK.cubes(mbc, cx - 2, cz - 2, cx + 2, cz + 2); ok(nc > 20 && mbc.finish().n < 65000, 'far skyline cubes: ' + nc + ' buildings in 5x5 chunks');
 /* ---- EDIT THE ROADS: rotate everything within 260 m of the block by 50 degrees and slide it 25 m, as if the roads were redrawn ---- */
 const R0 = RD.EDGES.map(e => ({ X: Float32Array.from(e.X), Z: Float32Array.from(e.Z), TX: Float32Array.from(e.TX), TZ: Float32Array.from(e.TZ) })); const ang = 50 * Math.PI / 180, c = Math.cos(ang), s = Math.sin(ang); let moved = 0;
 RD.EDGES.forEach(e => { let inside = true; for(let i = 0; i < e.n; i++) if(Math.hypot(e.X[i] - mx, e.Z[i] - mz) > 260){ inside = false; break; } if(!inside) return; moved++;

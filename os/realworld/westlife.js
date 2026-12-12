@@ -89,7 +89,7 @@
   }
   function refreshParked(px, pz){
     if(Math.hypot(px - parkedAt.x, pz - parkedAt.z) < 25 && parkedAt.rev === WB._internal.REVN()) return; parkedAt = { x: px, z: pz, rev: WB._internal.REVN() }; const out = [], rad = 230;
-    kerbCars(px, pz, rad, out); const CH = WB.CH; for(let a = Math.floor((px - rad) / CH); a <= Math.floor((px + rad) / CH); a++) for(let b = Math.floor((pz - rad) / CH); b <= Math.floor((pz + rad) / CH); b++) for(const F of WB.list(a, b)) if((F.x - px) ** 2 + (F.z - pz) ** 2 < rad * rad) lotCars(F, out);
+    kerbCars(px, pz, rad, out); const CH = WB.CH; for(let a = Math.floor((px - rad) / CH); a <= Math.floor((px + rad) / CH); a++) for(let b = Math.floor((pz - rad) / CH); b <= Math.floor((pz + rad) / CH); b++) for(const F of WB.all(a, b)) if((F.x - px) ** 2 + (F.z - pz) ** 2 < rad * rad) lotCars(F, out);
     parked = out; pcols = null; pbodies = null;
   }
 

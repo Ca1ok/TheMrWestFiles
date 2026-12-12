@@ -31,6 +31,20 @@
         F.hs.push(gfx.upload(mb.finish())); }
       F.h = F.hs.length ? F.hs[0] : null; F.draw = () => { for(const h of F.hs) gfx.draw(h, 1, 1); }; F.done = true;
     }
+    /* THE FAR CITY: every building of the island as a plain box (westkit.cubes), so the skyline and every house can be seen from any distance, not just inside the streamed radius.
+     * Per 4 x 4 chunk "super cell" (one draw call when none of its chunks is loaded) or per chunk (when some are): a chunk that IS loaded draws its own, full-detail buildings, so nothing is ever drawn twice.
+     * Meshes are built lazily, one per frame, nearest first. Call F.city(streamer, px, pz, far) each frame after F.draw(). */
+    const WK = root.RWWestKit, WB = root.RWWestBuild; let cells = null, order = [], orderAt = [1e9, 1e9];
+    F.city = (st, px, pz, far) => {
+      if(!WK || !WB || !st) return; if(!cells){ cells = new Map(); WB.footprints().forEach(f => { const cx = Math.floor(f.x / 128), cz = Math.floor(f.z / 128), sx = Math.floor(cx / 4), sz = Math.floor(cz / 4), k = sx + ',' + sz; let c = cells.get(k); if(!c) cells.set(k, c = { sx, sz, has: new Set(), h: undefined, ch: new Map(), cx: (sx * 4 + 2) * 128, cz: (sz * 4 + 2) * 128 }); c.has.add(cx + ',' + cz); }); order = [...cells.values()]; }
+      if(Math.hypot(px - orderAt[0], pz - orderAt[1]) > 300){ orderAt = [px, pz]; order.sort((a, b) => Math.hypot(a.cx - px, a.cz - pz) - Math.hypot(b.cx - px, b.cz - pz)); }
+      let budget = 1; const mk = (cx0, cz0, cx1, cz1) => { const mb = new M.MB(8192); const n = WK.cubes(mb, cx0, cz0, cx1, cz1); return n ? gfx.upload(mb.finish()) : null; };
+      for(const c of order){ if(Math.hypot(c.cx - px, c.cz - pz) > far + 900) break;
+        let loaded = 0; c.has.forEach(k => { const q = st.chunks.get(k); if(q && q.cur) loaded++; });
+        if(!loaded){ if(c.h === undefined){ if(budget-- <= 0) continue; c.h = mk(c.sx * 4, c.sz * 4, c.sx * 4 + 3, c.sz * 4 + 3); } if(c.h && gfx.visible(c.h, c.sx * 512, c.sz * 512, c.sx * 512 + 512, c.sz * 512 + 512, 16)) gfx.draw(c.h, 1, 1); continue; }
+        if(loaded === c.has.size) continue;
+        c.has.forEach(k => { const q = st.chunks.get(k); if(q && q.cur) return; let h = c.ch.get(k); if(h === undefined){ if(budget-- <= 0) return; const [a, b] = k.split(',').map(Number); h = mk(a, b, a, b); c.ch.set(k, h); } if(h){ const [a, b] = k.split(',').map(Number); if(gfx.visible(h, a * 128, b * 128, a * 128 + 128, b * 128 + 128, 16)) gfx.draw(h, 1, 1); } }); }
+    };
     setTimeout(slice, 0); return F;
   }
   function ocean(gfx){ const M = root.RWMesh, mb = new M.MB(40 * 40 * 4 + 8), c = [16, 70, 126], n = 40, w = 1000, o = -n * w / 2; for(let a = 0; a < n; a++) for(let b = 0; b < n; b++){ const x0 = o + a * w, z0 = o + b * w, k = mb.n; mb.v(x0, -0.4, z0, 0, 1, 0, c, 253); mb.v(x0 + w, -0.4, z0, 0, 1, 0, c, 253); mb.v(x0 + w, -0.4, z0 + w, 0, 1, 0, c, 253); mb.v(x0, -0.4, z0 + w, 0, 1, 0, c, 253); mb.tri(k, k + 2, k + 1); mb.tri(k, k + 3, k + 2); } return gfx.upload(mb.finish()); }

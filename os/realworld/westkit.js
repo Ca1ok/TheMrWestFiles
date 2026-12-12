@@ -14,7 +14,7 @@
   const DAYGLASS = '#4e6a86';
   /* ------------------------------------------------------------------ the emitter: draws in a building's own frame ------------------------------------------------------------------ */
   class Em {
-    constructor(mb, X, Z, yaw, base, lod, spec){ this.mb = mb; this.X = X; this.Z = Z; this.c = Math.cos(yaw); this.s = Math.sin(yaw); this.b = base; this.lod = lod; this.sp = spec; this.pal = spec.pal; this.id = spec.seed; this.r = k => rnd(this.id, k); }
+    constructor(mb, X, Z, yaw, base, lod, spec){ this.mb = mb; this.X = X; this.Z = Z; this.c = Math.cos(yaw); this.s = Math.sin(yaw); this.b = base; this.lod = lod; this.sp = spec; this.pal = spec.pal; this.id = spec.seed; this.r = k => rnd(this.id, k); this.kf = lod === 0 ? 1 : lod === 1 ? 2.4 : 4; }
     P(u, v, y){ return [this.X + u * this.c - v * this.s, this.b + y, this.Z + u * this.s + v * this.c]; }
     Nv(a, b){ return [a * this.c - b * this.s, 0, a * this.s + b * this.c]; }
     quad(p0, p1, p2, p3, n, col, a){ this.mb.quad(p0, p1, p2, p3, n, rgb(col), a); }
@@ -27,7 +27,7 @@
       if(!(o.skip && o.skip.F)) this.wall(u1, v1, u0, v1, y0, y1, wallCol, 0, 1); if(!(o.skip && o.skip.B)) this.wall(u0, v0, u1, v0, y0, y1, wallCol, 0, -1); if(!(o.skip && o.skip.R)) this.wall(u1, v0, u1, v1, y0, y1, wallCol, 1, 0); if(!(o.skip && o.skip.L)) this.wall(u0, v1, u0, v0, y0, y1, wallCol, -1, 0);
       if(!o.noTop) this.mb.quad(this.P(u0, v0, y1), this.P(u1, v0, y1), this.P(u1, v1, y1), this.P(u0, v1, y1), [0, 1, 0], rgb(topCol || wallCol)); }
     /* a quad lying ON a face of rect r (F +v, B -v, R +u, L -u), a0..a1 along the face, off = distance out of the wall */
-    fq(r, f, a0, a1, y0, y1, col, off, alpha){ let p0, p1, p2, p3, n; off = off === undefined ? 0.03 : off;
+    fq(r, f, a0, a1, y0, y1, col, off, alpha){ let p0, p1, p2, p3, n; off = (0.06 + (off === undefined ? 0.03 : off) * 1.3) * this.kf;          /* layers stand >= 6 cm apart (x LOD): no coplanar faces, no depth flicker */
       if(f === 'F'){ const v = r.v1 + off; p0 = this.P(a0, v, y0); p1 = this.P(a1, v, y0); p2 = this.P(a1, v, y1); p3 = this.P(a0, v, y1); n = this.Nv(0, 1); }
       else if(f === 'B'){ const v = r.v0 - off; p0 = this.P(a1, v, y0); p1 = this.P(a0, v, y0); p2 = this.P(a0, v, y1); p3 = this.P(a1, v, y1); n = this.Nv(0, -1); }
       else if(f === 'R'){ const u = r.u1 + off; p0 = this.P(u, a1, y0); p1 = this.P(u, a0, y0); p2 = this.P(u, a0, y1); p3 = this.P(u, a1, y1); n = this.Nv(1, 0); }
@@ -96,8 +96,8 @@
   Kit.farm = (E, w, d, S) => { const r = { u0: -w / 2, v0: -d / 2, u1: w / 2, v1: d / 2 }, red = E.r(1) < 0.65, wall = red ? '#9c3a2e' : '#d9d3c6', h = 5.2, rise = Math.min(w, d) * 0.3 + 0.6; E.box(r, -0.3, h, wall, wall, { noTop: true }); E.gable(r, h, rise, w >= d, 0.4, E.pal.roof, wall);
     if(E.lod === 0){ const f = w >= d ? 'F' : 'F'; E.fq(r, f, -1.7, 1.7, 0, 3.8, '#efe8d8', 0.04); E.fq(r, f, -1.5, 1.5, 0.1, 3.7, wall, 0.06); E.fq(r, f, -1.6, 1.6, 0, 0.14, '#efe8d8', 0.07); E.fq(r, f, -0.9, 0.9, h - 0.2, h + 1.4, '#efe8d8', 0.05); if(w > 12) E.box({ u0: -0.9, v0: -0.9, u1: 0.9, v1: 0.9 }, h + rise * 0.85, h + rise * 0.85 + 1.2, '#efe8d8', '#6a6e74'); } };
   Kit.shop = (E, w, d, S) => { const p = E.pal, fl = S.fl, fh = S.fh, r = { u0: -w / 2, v0: -d / 2, u1: w / 2, v1: d / 2 }, h = S.h; const brick = E.r(2) < 0.4, wall = brick ? '#a95a40' : p.wall;
-    E.box(r, -0.3, h, wall, '#6e6c68', { noTop: false }); E.parapet(r, h, 0.7, shade(rgb(wall), 0.92));
-    if(E.r(3) < 0.35 && w > 6){ E.box({ u0: r.u0, v0: r.v1 - 0.45, u1: r.u1, v1: r.v1 }, h, h + 1.9, wall, wall); E.fq({ u0: r.u0, v0: r.v0, u1: r.u1, v1: r.v1 }, 'F', r.u0 + 0.3, r.u1 - 0.3, h + 0.4, h + 1.5, p.acc, 0.04); }
+    const ff = E.r(3) < 0.35 && w > 6; E.box(r, -0.3, h, wall, '#6e6c68', { noTop: false }); E.parapet(ff ? { u0: r.u0, v0: r.v0, u1: r.u1, v1: r.v1 - 0.4 } : r, h, 0.7, shade(rgb(wall), 0.92));          // (the false front replaces the front parapet: no two faces in one plane)
+    if(ff){ E.box({ u0: r.u0, v0: r.v1 - 0.45, u1: r.u1, v1: r.v1 }, h, h + 1.9, wall, wall); E.fq({ u0: r.u0, v0: r.v0, u1: r.u1, v1: r.v1 }, 'F', r.u0 + 0.3, r.u1 - 0.3, h + 0.4, h + 1.5, p.acc, 0.04); }
     if(E.lod === 0 && w > 4){ const gl = Math.min(w - 1.6, w * 0.82), a = (E.r(4) - 0.5) * (w - gl) * 0.5; E.fq(r, 'F', a - gl / 2, a + gl / 2, 0.15, 2.6, '#2a3a46', 0.03); E.fq(r, 'F', a - gl / 2 + 0.08, a + gl / 2 - 0.08, 0.2, 2.55, DAYGLASS, 0.05, GLOW); E.fq(r, 'F', a - 0.9, a - 0.2, 0.0, 2.2, p.door, 0.07);
       awning(E, r, a - gl / 2, a + gl / 2, 3.2, p.acc); E.fq(r, 'F', a - gl / 2, a + gl / 2, 3.3, 4.0 > h - 0.1 ? h - 0.05 : 4.0, shade(rgb(p.acc), 0.6), 0.05, GLOW);
       if(fl > 1) E.windows(r, 'F', 3.8 > h ? 0 : fh * 0 + 3.9, fl - 1, fh, { trim: '#f1ece0', bay: 3.0 }); E.windows(r, 'L', 0, fl, fh, { bay: 5 }); E.windows(r, 'R', 0, fl, fh, { bay: 5 }); E.roofStuff(r, h, 1 + (E.r(5) < 0.4 ? 1 : 0)); }
@@ -150,39 +150,48 @@
     const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); const inTri = (p, a, b, c) => { const d1 = cross(p, a, b), d2 = cross(p, b, c), d3 = cross(p, c, a); return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0)); };
     while(idx.length > 3 && guard++ < 400){ let cut = false; for(let k = 0; k < idx.length; k++){ const ia = idx[(k + idx.length - 1) % idx.length], ib = idx[k], ic = idx[(k + 1) % idx.length], a = pts[ia], b = pts[ib], c = pts[ic]; if(cross(a, b, c) <= 1e-9) continue; let ok = true; for(const j of idx){ if(j === ia || j === ib || j === ic) continue; if(inTri(pts[j], a, b, c)){ ok = false; break; } } if(ok){ out.push([ia, ib, ic]); idx.splice(k, 1); cut = true; break; } } if(!cut) break; }
     if(idx.length === 3) out.push([idx[0], idx[1], idx[2]]); return out; }
-  function extrude(mb, pts, base, h, spec, lod, front){
+  function extrude(mb, pts, base, h, spec, lod, front, bottom){
     const p = spec.pal, glassy = spec.glassy, id = spec.seed, wall = glassy ? shade(rgb(p.glass), 0.8) : (spec.kind === 'industrial' || spec.kind === 'bigbox' ? p.wall : p.wall), wc = rgb(wall), lo = shade(wc, 0.8), n = pts.length, fh = spec.fh, fl = Math.max(1, spec.fl);
     let ar = 0; for(let i = 0; i < n; i++){ const a = pts[i], b = pts[(i + 1) % n]; ar += a[0] * b[1] - b[0] * a[1]; } const sg = ar >= 0 ? 1 : -1;
     for(let i = 0; i < n; i++){ const a = pts[i], b = pts[(i + 1) % n], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz); if(L < 0.3) continue; const nx = dz / L * sg * -1, nz = -dx / L * sg * -1; /* outward normal */ const on = [nz * sg * -1 * -1, 0, 0];
-      const outX = dz / L * sg, outZ = -dx / L * sg; const ya = base - 1.4, yb = base + h;
+      const outX = dz / L * sg, outZ = -dx / L * sg; const ya = bottom === undefined ? base - 1.4 : bottom, yb = base + h;
       mb.poly([[a[0], ya, a[1]], [b[0], ya, b[1]], [b[0], yb, b[1]], [a[0], yb, a[1]]], [outX, 0, outZ], wc, 255, [lo, lo, wc, wc]);
-      if(lod <= 1 && L > 3.2){ const k0 = 0; if(glassy){ mb.poly([[a[0] + dx / L * 0.3 + outX * 0.02, base + 0.8, a[1] + dz / L * 0.3 + outZ * 0.02], [b[0] - dx / L * 0.3 + outX * 0.02, base + 0.8, b[1] - dz / L * 0.3 + outZ * 0.02], [b[0] - dx / L * 0.3 + outX * 0.02, base + h - 0.3, b[1] - dz / L * 0.3 + outZ * 0.02], [a[0] + dx / L * 0.3 + outX * 0.02, base + h - 0.3, a[1] + dz / L * 0.3 + outZ * 0.02]], [outX, 0, outZ], rgb(p.glass), GLOW); }
-        if(glassy && lod === 0) for(let k = 0; k <= fl; k++){ const y = base + k * fh; if(y > base + h) break; const o = 0.3, sp = shade(rgb(p.glass), 0.35); mb.poly([[a[0] + dx / L * o + outX * 0.035, y - 0.4, a[1] + dz / L * o + outZ * 0.035], [b[0] - dx / L * o + outX * 0.035, y - 0.4, b[1] - dz / L * o + outZ * 0.035], [b[0] - dx / L * o + outX * 0.035, y + 0.3, b[1] - dz / L * o + outZ * 0.035], [a[0] + dx / L * o + outX * 0.035, y + 0.3, a[1] + dz / L * o + outZ * 0.035]], [outX, 0, outZ], sp); }
-        else if(!glassy) for(let k = k0; k < fl; k++){ const y = base + k * fh + fh * 0.3; if(y + 1.3 > base + h) break; const o = 0.5; mb.poly([[a[0] + dx / L * o + outX * 0.03, y, a[1] + dz / L * o + outZ * 0.03], [b[0] - dx / L * o + outX * 0.03, y, b[1] - dz / L * o + outZ * 0.03], [b[0] - dx / L * o + outX * 0.03, y + 1.4, b[1] - dz / L * o + outZ * 0.03], [a[0] + dx / L * o + outX * 0.03, y + 1.4, a[1] + dz / L * o + outZ * 0.03]], [outX, 0, outZ], rgb(DAYGLASS), GLOW); } }
+      if(lod <= 1 && L > 3.2){ const k0 = 0; if(glassy){ mb.poly([[a[0] + dx / L * 0.3 + outX * (lod === 0 ? 0.09 : 0.3), base + 0.8, a[1] + dz / L * 0.3 + outZ * (lod === 0 ? 0.09 : 0.3)], [b[0] - dx / L * 0.3 + outX * (lod === 0 ? 0.09 : 0.3), base + 0.8, b[1] - dz / L * 0.3 + outZ * (lod === 0 ? 0.09 : 0.3)], [b[0] - dx / L * 0.3 + outX * (lod === 0 ? 0.09 : 0.3), base + h - 0.3, b[1] - dz / L * 0.3 + outZ * (lod === 0 ? 0.09 : 0.3)], [a[0] + dx / L * 0.3 + outX * (lod === 0 ? 0.09 : 0.3), base + h - 0.3, a[1] + dz / L * 0.3 + outZ * (lod === 0 ? 0.09 : 0.3)]], [outX, 0, outZ], rgb(p.glass), GLOW); }
+        if(glassy && lod === 0) for(let k = 0; k <= fl; k++){ const y = base + k * fh; if(y > base + h) break; const o = 0.3, sp = shade(rgb(p.glass), 0.35); mb.poly([[a[0] + dx / L * o + outX * (lod === 0 ? 0.16 : 0.4), y - 0.4, a[1] + dz / L * o + outZ * (lod === 0 ? 0.16 : 0.4)], [b[0] - dx / L * o + outX * (lod === 0 ? 0.16 : 0.4), y - 0.4, b[1] - dz / L * o + outZ * (lod === 0 ? 0.16 : 0.4)], [b[0] - dx / L * o + outX * (lod === 0 ? 0.16 : 0.4), y + 0.3, b[1] - dz / L * o + outZ * (lod === 0 ? 0.16 : 0.4)], [a[0] + dx / L * o + outX * (lod === 0 ? 0.16 : 0.4), y + 0.3, a[1] + dz / L * o + outZ * (lod === 0 ? 0.16 : 0.4)]], [outX, 0, outZ], sp); }
+        else if(!glassy) for(let k = k0; k < fl; k++){ const y = base + k * fh + fh * 0.3; if(y + 1.3 > base + h) break; const o = 0.5; mb.poly([[a[0] + dx / L * o + outX * (lod === 0 ? 0.09 : 0.3), y, a[1] + dz / L * o + outZ * (lod === 0 ? 0.09 : 0.3)], [b[0] - dx / L * o + outX * (lod === 0 ? 0.09 : 0.3), y, b[1] - dz / L * o + outZ * (lod === 0 ? 0.09 : 0.3)], [b[0] - dx / L * o + outX * (lod === 0 ? 0.09 : 0.3), y + 1.4, b[1] - dz / L * o + outZ * (lod === 0 ? 0.09 : 0.3)], [a[0] + dx / L * o + outX * (lod === 0 ? 0.09 : 0.3), y + 1.4, a[1] + dz / L * o + outZ * (lod === 0 ? 0.09 : 0.3)]], [outX, 0, outZ], rgb(DAYGLASS), GLOW); } }
       if(lod === 0){ const pw = shade(wc, 0.92); mb.poly([[a[0], base + h, a[1]], [b[0], base + h, b[1]], [b[0] - outX * 0.35 * -1, base + h + 0.7, b[1] - outZ * 0.35 * -1], [a[0] - outX * 0.35 * -1, base + h + 0.7, a[1] - outZ * 0.35 * -1]], [outX, 0.2, outZ], pw); } }
     const tri = triangulate(pts), rc = rgb(p.roof === undefined ? '#777' : (glassy ? '#6e6c68' : p.roof)); for(const t of tri) mb.poly([[pts[t[0]][0], base + h, pts[t[0]][1]], [pts[t[1]][0], base + h, pts[t[1]][1]], [pts[t[2]][0], base + h, pts[t[2]][1]]], [0, 1, 0], rc);
     if(lod === 0 && n > 3){ let cx = 0, cz = 0; pts.forEach(q => { cx += q[0] / n; cz += q[1] / n; }); const m = Math.min(8, 2 + Math.floor(spec.area / 1500)); for(let i = 0; i < m; i++){ const x = cx + (rnd(id, 200 + i) - 0.5) * spec.bw * 0.6, z = cz + (rnd(id, 220 + i) - 0.5) * spec.bh * 0.6; if(!WB._internal.inPoly(pts, x, z)) continue; const s = 1.2 + rnd(id, 240 + i) * 1.6; mb.boxAA(x - s, base + h, z - s, x + s, base + h + 0.8 + rnd(id, 260 + i) * 1.8, z + s, '#a0a4a8', '#b4b8bc'); } }
   }
 
   /* ------------------------------------------------------------------ the chunk emitter ------------------------------------------------------------------ */
-  function groundSpan(pts){ let lo = 1e9, hi = -1e9; for(const q of pts){ const y = T.height(q[0], q[1]); if(y < lo) lo = y; if(y > hi) hi = y; } return [lo, hi]; }
+  function groundSpan(pts){ let lo = 1e9, hi = -1e9, cx = 0, cz = 0; for(const q of pts){ cx += q[0] / pts.length; cz += q[1] / pts.length; } const each = q => { const y = T.height(q[0], q[1]); if(y < lo) lo = y; if(y > hi) hi = y; }; const step = Math.max(1, Math.floor(pts.length / 40)); for(let i = 0; i < pts.length; i += step){ each(pts[i]); each([(pts[i][0] + cx) / 2, (pts[i][1] + cz) / 2]); } each([cx, cz]); return [lo, hi]; }
   const KIT = { shed: Kit.shed, cabin: Kit.cabin, house: Kit.house, farm: Kit.farm, shop: Kit.shop, apt: Kit.apt, block: Kit.block, tower: Kit.tower, podium: Kit.podium, industrial: Kit.industrial, bigbox: Kit.bigbox, hangar: Kit.hangar, terminal: Kit.terminal };
   /* one footprint into a chunk's mesh + colliders; returns false when it is not drawn (hidden by a road now crossing it, under water, on a cliff) */
   function emit(mb, F, lod, cols){
-    const pl = WB.place(F); if(pl.hidden) return false; const d = WB.describe(F); if(lod === 3 && !d.tall) return false;
+    const pl = WB.place(F); if(pl.hidden) return false; const d = WB.describe(F);
     if(T.land(pl.X, pl.Z) < 0.2) return false;
-    const ring = WB.outline(F, pl.X, pl.Z), pts = ring.concat([[pl.X, pl.Z]]); const [lo, hi] = groundSpan(pts); if(hi - lo > 7.5) return false;
-    const ref = pl.near && pl.near.c < 40 ? pl.near.h : (lo + hi) / 2, base = clamp(ref + 0.18, lo + 0.1, lo + 2.4), spec = Object.assign({}, d, { area: F.area, bw: F.w, bh: F.d });
-    if(F.poly){ extrude(mb, ring, base, d.h, spec, lod, pl.door);
-      /* collider: 4 m grid boxes over the outline */ const bb = [1e9, 1e9, -1e9, -1e9]; ring.forEach(q => { bb[0] = Math.min(bb[0], q[0]); bb[1] = Math.min(bb[1], q[1]); bb[2] = Math.max(bb[2], q[0]); bb[3] = Math.max(bb[3], q[1]); });
+    const ring = WB.outline(F, pl.X, pl.Z, pl.sc), [lo, hi] = groundSpan(ring); if(hi - lo > 16) return false;
+    const ref = pl.near && pl.near.c < 40 ? pl.near.h : (lo + hi) / 2, base = clamp(ref + 0.18, lo + 0.1, lo + 2.4), spec = Object.assign({}, d, { area: F.area, bw: F.w, bh: F.d }), deep = lod <= 1 ? 0.9 : 3.2;       // deep = how far the walls go below the lowest ground (the coarse ground of far chunks can be metres off)
+    if(F.poly){ extrude(mb, ring, base, d.h, spec, lod, pl.door, Math.min(base - 1.4, lo - deep));
+      const bb = [1e9, 1e9, -1e9, -1e9]; ring.forEach(q => { bb[0] = Math.min(bb[0], q[0]); bb[1] = Math.min(bb[1], q[1]); bb[2] = Math.max(bb[2], q[0]); bb[3] = Math.max(bb[3], q[1]); });
       for(let z = bb[1]; z < bb[3]; z += 4){ let run = null; for(let x = bb[0]; x <= bb[2] + 4; x += 4){ const on = x <= bb[2] && WB._internal.inPoly(ring, x + 2, z + 2); if(on && !run) run = x; if(!on && run !== null){ cols.push(0, (run + x) / 2, z + 2, (x - run) / 2 + 0.2, 2.2, 1, 0, base + d.h); run = null; } } }
-      if(lod === 0 && F.dens > 0.05) { /* nothing more */ }
       return true; }
     const w = pl.w, dp = pl.d, yaw = pl.yaw;
-    if(lod >= 2){ const wall = rgb(d.glassy ? shade(rgb(d.pal.glass), 0.85) : d.pal.wall), roof = rgb(d.glassy ? '#6e6c68' : d.pal.roof); mb.boxR(pl.X, pl.Z, w / 2, dp / 2, yaw, base - 1.4, base + d.h, wall, roof); }
-    else { const E = new Em(mb, pl.X, pl.Z, yaw, base, lod, d); if(base - lo > 0.45) mb.boxR(pl.X, pl.Z, w / 2 + 0.08, dp / 2 + 0.08, yaw, lo - 0.4, base - 0.2, '#8a8478', '#8a8478'); (KIT[d.kind] || Kit.house)(E, w, dp, d); }
+    if(lod >= 2){ const wall = rgb(d.glassy ? shade(rgb(d.pal.glass), 0.85) : d.pal.wall), roof = rgb(d.glassy ? '#6e6c68' : d.pal.roof); mb.boxR(pl.X, pl.Z, w / 2, dp / 2, yaw, Math.min(base - 1.4, lo - deep), base + d.h, wall, roof); }
+    else { const E = new Em(mb, pl.X, pl.Z, yaw, base, lod, d);
+      /* foundation: a darker skirt from below the lowest ground up to the floor, so a house on a slope never floats on its downhill side */
+      mb.boxR(pl.X, pl.Z, w / 2 + 0.2, dp / 2 + 0.2, yaw, lo - deep, base - 0.12, '#7d776c', '#7d776c');
+      (KIT[d.kind] || Kit.house)(E, w, dp, d); }
     cols.push(0, pl.X, pl.Z, w / 2 + 0.3, dp / 2 + 0.3, Math.cos(yaw), Math.sin(yaw), base + d.h + (d.kind === 'house' ? 2 : 0)); return true;
   }
-  function chunk(mb, x0, z0, lod, cols, stats){ const cx = Math.floor(x0 / CH), cz = Math.floor(z0 / CH); let n = 0; for(const F of WB.list(cx, cz)){ if(emit(mb, F, lod, cols)){ n++; if(stats) stats.blds = (stats.blds || 0) + 1; } } return n; }
-  return { Kit, Em, emit, chunk, triangulate, extrude };
+  /* FAR SKYLINE: every reference building as a plain box (no roads, no placement: cheap), a little smaller than the real thing so it hides inside it wherever the chunk is loaded.
+   * far.js draws these only for chunks that are NOT loaded, so every building on the island is visible from any distance. Walls reach 12 m down (the far ground is 9 m below the chunks). */
+  function cubes(mb, cx0, cz0, cx1, cz1){ let n = 0; for(let a = cx0; a <= cx1; a++) for(let b = cz0; b <= cz1; b++) for(const F of WB.list(a, b)){ const d = WB.describe(F); if(T.land(F.x, F.z) < 0.2) continue; const c = Math.cos(F.ang), s = Math.sin(F.ang); let lo = T.height(F.x, F.z); const hw = F.w / 2, hd = F.d / 2;
+      if(!F.poly) for(const q of [[hw, hd], [-hw, hd], [hw, -hd], [-hw, -hd]]) lo = Math.min(lo, T.height(F.x + q[0] * c - q[1] * s, F.z + q[0] * s + q[1] * c));
+      const wall = rgb(d.glassy ? shade(rgb(d.pal.glass), 0.85) : d.pal.wall), roof = rgb(d.glassy ? '#6e6c68' : d.pal.roof), top = lo + d.h - 0.25;
+      if(F.poly){ const ring = WB.outline(F, F.x, F.z, 0.97); extrude(mb, ring, top - d.h, d.h - 0.25, Object.assign({}, d, { area: F.area, bw: F.w, bh: F.d }), 4, 0, lo - 12); }
+      else mb.boxR(F.x, F.z, Math.max(1, hw - 0.4), Math.max(1, hd - 0.4), F.ang, lo - 12, top, wall, roof); n++; } return n; }
+  function chunk(mb, x0, z0, lod, cols, stats){ const cx = Math.floor(x0 / CH), cz = Math.floor(z0 / CH); let n = 0; for(const F of WB.all(cx, cz)){ if(emit(mb, F, lod, cols)){ n++; if(stats) stats.blds = (stats.blds || 0) + 1; } } return n; }
+  return { Kit, Em, emit, chunk, cubes, triangulate, extrude };
 });
