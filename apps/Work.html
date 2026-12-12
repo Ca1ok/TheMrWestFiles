@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Work</title>
+<link rel="stylesheet" href="../os/tokens.css"><link rel="stylesheet" href="../os/app/kit.css">
+<style>
+.hero{background:linear-gradient(155deg,#c98a25,#6b4410 70%);color:#fff;border-radius:var(--r-xl);padding:18px 20px;box-shadow:var(--shadow)} .hero small{opacity:.8;font:600 13px var(--font)} .hero b{display:block;font:800 22px var(--font);margin-top:2px}
+.dole{background:linear-gradient(155deg,#2f6f55,#173b30 70%)}
+.shift{background:var(--card);border-radius:20px;padding:18px;margin-top:12px} .shift h3{margin:0 0 4px;font:800 18px var(--font)} .q{font:800 34px var(--font);text-align:center;margin:14px 0;font-variant-numeric:tabular-nums}
+.shift input{height:46px;width:100%;box-sizing:border-box;padding:0 14px;border-radius:12px;border:0;outline:0;background:var(--fill);color:var(--label);font:700 20px var(--font);text-align:center}
+.bar{height:6px;border-radius:3px;background:var(--fill);overflow:hidden;margin-top:10px} .bar i{display:block;height:100%;background:var(--tint);transition:width .25s linear}
+.pop{animation:rev .35s var(--ease) both}
+.shift small{opacity:.7;font:600 13px var(--font)} .q small{font:600 12px var(--font);opacity:.65} .q{font-size:28px;line-height:1.25}
+.code{font:800 34px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:2px;margin-top:8px;color:var(--tint)}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:8px} .opt{width:100%;min-height:46px}
+.peek{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-bottom:8px} .mem{background:var(--fill);border-radius:14px;padding:8px 12px;font-size:30px;display:flex;flex-direction:column;align-items:center} .mem i{font:700 12px var(--font);font-style:normal;opacity:.75}
+.flash{min-height:20px;text-align:center;font:700 13px var(--font);margin-top:8px} .flash.g{color:#3fb97a} .flash.b{color:#e0624f}
+</style>
+<script src="../os/icons.js"></script><script src="../os/app/kit.js"></script>
+</head><body>
+<script>
+const { h, row, group, money } = Kit, W = OS.work;
+const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1)), pick = a => a[Math.floor(Math.random() * a.length)], shuffle = a => { a = a.slice(); for(let i = a.length - 1; i > 0; i--){ const j = rnd(0, i), t = a[i]; a[i] = a[j]; a[j] = t; } return a; };
+/* One renderer per shift kind: make() → 5 questions { t: prompt, type: 'num'|'text'|'choice'|'memory', v: right answer, opts?: [..] (choice), peek?: html shown briefly first (memory) }.
+   secs = the time limit for the whole shift. Add a kind here AND in os/kernel/work.js SHIFTS. */
+const ICON = { job: '🧮', dole: '🤝', till: '💵', sort: '📦', entry: '⌨️', stock: '🛒', courier: '🛵' };
+const SHIFT_UI = {
+  job: { secs: 25, make: () => Array.from({ length: 5 }, () => { const a = rnd(6, 45), b = rnd(3, 32), add = Math.random() < .5; return { type: 'num', t: a + ' ' + (add ? '+' : '−') + ' ' + b + ' = ?', v: add ? a + b : a - b }; }) },
+  dole: { secs: 25, make: () => SHIFT_UI.job.make() },
+  till: { secs: 40, make: () => Array.from({ length: 5 }, () => { const price = rnd(210, 4790) / 100, paid = pick([5, 10, 20, 50, 100].filter(x => x > price)), cents = Math.round(paid * 100 - Math.round(price * 100));
+      return { type: 'num', step: 0.01, t: 'Total <b>$' + price.toFixed(2) + '</b> · customer hands over <b>$' + paid.toFixed(2) + '</b><br>Change due ($)?', v: cents / 100 }; }) },
+  sort: { secs: 25, make: () => { const D = [['North', '1–3'], ['East', '4–6'], ['South', '7–9'], ['West', '0']], of = d => d === 0 ? 'West' : d <= 3 ? 'North' : d <= 6 ? 'East' : 'South';
+      return Array.from({ length: 5 }, () => { const code = String(rnd(1000, 9999)).padStart(4, '0').replace(/^./, rnd(0, 9)); return { type: 'choice', t: 'Parcel to <b>' + code + '</b><br><small>First digit: 1–3 North · 4–6 East · 7–9 South · 0 West</small>', opts: D.map(x => x[0]), v: of(+code[0]) }; }); } },
+  entry: { secs: 40, make: () => Array.from({ length: 5 }, () => { const L = 'ABCDEFGHJKLMNPQRSTUVWXYZ', code = pick(L) + pick(L) + '-' + rnd(1000, 9999) + '-' + pick(L); return { type: 'text', t: 'Type this code exactly:<div class="code">' + code + '</div>', v: code }; }) },
+  stock: { secs: 45, make: () => Array.from({ length: 5 }, () => { const items = shuffle(['🍞', '🥛', '🍎', '🧀', '🥫', '🍫', '🧃', '🥚']).slice(0, 4), aisles = shuffle(['A', 'B', 'C', 'D']), k = rnd(0, 3);
+      return { type: 'memory', peek: items.map((e, i) => '<span class="mem">' + e + '<i>Aisle ' + aisles[i] + '</i></span>').join(''), t: 'Which aisle does <b style="font-size:26px">' + items[k] + '</b> go in?', opts: ['A', 'B', 'C', 'D'].map(x => 'Aisle ' + x), v: 'Aisle ' + aisles[k] }; }) },
+  courier: { secs: 35, make: () => Array.from({ length: 5 }, () => { let routes, sums; do { routes = Array.from({ length: 3 }, () => Array.from({ length: 3 }, () => rnd(2, 9))); sums = routes.map(r => r.reduce((x, y) => x + y, 0)); } while(sums.filter(x => x === Math.min.apply(null, sums)).length > 1);
+      const labels = routes.map(r => r.join(' + ') + ' km'); return { type: 'choice', t: 'Which route is the <b>shortest</b>?', opts: labels, v: labels[sums.indexOf(Math.min.apply(null, sums))] }; }) }
+};
+Kit.app({ title: 'Work', build: (body) => {
+  const box = h('div'); body.append(box); let timer = null;
+  const toast = (m, ok) => Kit.toast(m, ok ? 'good' : 'bad');
+  function paint(){
+    clearInterval(timer); box.innerHTML = ''; const s = W.status();
+    if(!s.signedIn){ box.append(h('div', { class: 'card empty' }, 'Sign in to pick up work.')); return; }
+    box.append(h('div', { class: 'hero' + (s.dole ? ' dole' : '') }, h('small', null, s.dole ? 'Work for the Dole — you qualify' : 'Shifts & daily bonus'), h('b', null, s.debt > 0 ? 'You owe ' + money(s.debt, { dp: 0 }) : money(s.cash, { dp: 0 }) + ' in cash'),
+      h('small', null, s.dole ? 'In debt or under $500: Dole shifts pay 2.5× an odd job. They stop once you are back on your feet.' : 'Short on cash or in debt? Work for the Dole opens up automatically.')));
+    box.append(h('h2', { class: 'sec' }, 'Daily check-in'));
+    box.append(group([row({ title: s.checkedIn ? 'Checked in today ✓' : 'Check in — ' + money(s.nextCheckIn, { dp: 0 }), sub: 'Streak: ' + s.streak + ' day' + (s.streak === 1 ? '' : 's') + ' (bonus grows for 7 days)', onClick: s.checkedIn ? null : () => { const r = W.checkIn(); toast(r.ok ? r.msg + ' +' + money(r.amount, { dp: 0 }) : r.msg, r.ok); paint(); } })]));
+    box.append(h('h2', { class: 'sec' }, 'Shifts'));
+    const rows = [];
+    if(s.doleJob.open) rows.push(row({ title: ICON.dole + '  Work for the Dole — ' + money(s.doleJob.pay, { dp: 0 }), sub: s.doleJob.left + ' shifts left today', onClick: s.doleJob.left > 0 ? () => shift('dole', s.doleJob.pay) : null }));
+    (s.shifts || []).forEach(k => rows.push(row({ title: (ICON[k.kind] || '💼') + '  ' + k.name + ' — ' + money(k.pay, { dp: 0 }), sub: k.sub + ' · ' + k.left + ' of ' + k.max + ' left today', onClick: k.left > 0 ? () => shift(k.kind, k.pay) : null })));
+    box.append(group(rows));
+    box.append(h('p', { class: 'foot' }, 'Every shift is five quick questions — get four right before the clock runs out and you are paid (all five right pays a bonus). Pay comes from the market pool (taxed like any earnings) and is limited by your daily earning allowance.'));
+  }
+  function shift(kind, pay){
+    const st = W.start(kind); if(!st.ok){ toast(st.msg, false); return paint(); }
+    const ui = SHIFT_UI[kind] || SHIFT_UI.job, qs = ui.make(), name = (W.status().shifts.find(x => x.kind === kind) || {}).name || (kind === 'dole' ? 'Work for the Dole' : 'Shift');
+    let i = 0, ok = 0, left = ui.secs, ended = false, peeking = false;
+    const q = h('div', { class: 'q' }), area = h('div'), bar = h('i'), head = h('small', null), flash = h('div', { class: 'flash' });
+    const card = h('div', { class: 'shift pop' }, h('h3', null, (ICON[kind] || '') + ' ' + name), head, q, area, flash, h('div', { class: 'bar' }, bar));
+    box.innerHTML = ''; box.append(card);
+    const end = () => { if(ended) return; ended = true; clearInterval(timer); const r = W.finish(kind, ok); toast(r.ok ? name + ' done: +' + money(r.amount, { dp: 0 }) : r.msg, r.ok); paint(); };
+    const answer = (val) => { if(ended || peeking) return; const cur = qs[i]; let good = false;
+      if(cur.type === 'num') good = Math.round(+val * 100) === Math.round(cur.v * 100); else if(cur.type === 'text') good = String(val).trim().toUpperCase() === cur.v; else good = val === cur.v;
+      if(good) ok++; flash.textContent = good ? '✓ Correct' : '✗ ' + (cur.type === 'num' || cur.type === 'text' ? 'It was ' + cur.v : 'Not that one'); flash.className = 'flash ' + (good ? 'g' : 'b'); i++; if(i >= 5) return end(); show(); };
+    function show(){
+      const cur = qs[i]; area.innerHTML = ''; head.textContent = 'Question ' + (i + 1) + ' of 5 · ' + left + 's';
+      const build = () => { peeking = false; q.innerHTML = cur.t;
+        if(cur.type === 'num' || cur.type === 'text'){ const inp = h('input', { type: cur.type === 'num' ? 'number' : 'text', inputmode: cur.type === 'num' ? 'decimal' : 'text', step: cur.step || 1, placeholder: 'Answer', autocomplete: 'off' });
+          inp.addEventListener('keydown', e => { if(e.key === 'Enter' && inp.value !== '') answer(inp.value); }); area.append(inp, h('button', { class: 'btn', style: 'margin-top:10px;width:100%', onclick: () => { if(inp.value !== '') answer(inp.value); } }, 'Next')); setTimeout(() => { try{ inp.focus(); }catch(e){} }, 30); }
+        else { const g = h('div', { class: 'opts' }); cur.opts.forEach(o => g.append(h('button', { class: 'btn opt', onclick: () => answer(o) }, o))); area.append(g); } };
+      if(cur.type === 'memory'){ peeking = true; q.innerHTML = '<div class="peek">' + cur.peek + '</div>Remember the aisles…'; setTimeout(() => { if(!ended) build(); }, 2600); } else build();
+    }
+    timer = setInterval(() => { left--; bar.style.width = (100 - left / ui.secs * 100) + '%'; head.textContent = 'Question ' + Math.min(i + 1, 5) + ' of 5 · ' + Math.max(0, left) + 's'; if(left <= 0) end(); }, 1000); show();
+  }
+  paint(); OS.on && OS.on('games', paint);
+} });
+</script></body></html>

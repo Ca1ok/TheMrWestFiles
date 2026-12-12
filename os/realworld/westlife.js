@@ -1,0 +1,116 @@
+/* REALWORLD · westlife — the people and cars of the beta map (Westnida). PURE (browser + Node tests); no timetable, no stored state.
+ *
+ * Everything is derived from the CURRENT road network and the CURRENT building placement every time, so editing the roads (moving, rotating, reconnecting) never needs a rebuild:
+ *   · PARKED CARS  at the kerb of ordinary streets (more in built-up areas), in the driveway in front of every house / shop (in the direction its front now faces), and in rows in front of
+ *                  stores, offices and factories. Positions come from hash(rounded position) + road / building geometry, so they stay put while the roads around them stay put,
+ *                  and re-seat themselves when a road moves (a car that would end up on a building or off the verge is simply not made).
+ *   · TRAFFIC      cars that drive along the real road edges in the right-hand lane, slowing for bends, for the car in front (and for you), choosing a new road at every junction.
+ *   · PEDESTRIANS  people walking the pavements (the verge on tracks), turning corners at junctions, more of them where the buildings are dense.
+ * Only what is near the player exists (a few dozen of each); the rest of the island costs nothing. Rendering is done by game.js through the same instanced buffers as the old townspeople:
+ *   step(dt, px, pz)  ·  fill(px, pz, npcRange, carRange, putPerson, putCar)  ·  cols() (people on foot collide with the cars)  ·  bodies() (cars collide with them)  ·  count() */
+(function(root, factory){
+  if(typeof module === 'object' && module.exports) module.exports = factory(require('./terrain.js'), require('./westbuild.js'));
+  else (root.RealWorld = root.RealWorld || {}).Life = root.RWLife = factory(root.RWTerrain, root.RWWestBuild);
+})(typeof self !== 'undefined' ? self : this, function(T, WB){
+  const clamp = (v, a, b) => v < a ? a : v > b ? b : v, TAU = Math.PI * 2, SP = 8, { rnd, hh } = WB;
+  const R = () => (WB._internal.getR && WB._internal.getR());
+  let seedN = 1; const rand = () => { seedN = (seedN * 1664525 + 1013904223) >>> 0; return seedN / 4294967296; };
+  const hsl = (h, s, l) => { s /= 100; l /= 100; const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1))); return [f(0) * 255, f(8) * 255, f(4) * 255]; };
+  const pack = c => Math.round(c[0]) * 65536 + Math.round(c[1]) * 256 + Math.round(c[2]);
+  const yawOf = (fx, fz) => Math.atan2(fx, -fz);
+  const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+  /* sample an edge at fractional index s: position, tangent, half width, height */
+  function at(e, s){ const i = clamp(Math.floor(s), 0, e.n - 2), t = clamp(s - i, 0, 1), j = i + 1; const tx = e.TX[i] + (e.TX[j] - e.TX[i]) * t, tz = e.TZ[i] + (e.TZ[j] - e.TZ[i]) * t, tl = Math.hypot(tx, tz) || 1;
+    return { x: e.X[i] + (e.X[j] - e.X[i]) * t, z: e.Z[i] + (e.Z[j] - e.Z[i]) * t, h: e.H[i] + (e.H[j] - e.H[i]) * t, tx: tx / tl, tz: tz / tl, hw: (e.W[i] + (e.W[j] - e.W[i]) * t) / 2, pad: e.PAD[i] | e.PAD[j], br: e.BR[i] | e.BR[j] }; }
+  const turnAt = (e, s) => { const a = Math.max(0, Math.floor(s) - 1), b = Math.min(e.n - 1, Math.floor(s) + 2); return Math.abs(wrap(Math.atan2(e.TZ[b], e.TX[b]) - Math.atan2(e.TZ[a], e.TX[a]))) / Math.max(1, b - a); };   // radians per sample
+
+  /* ---------------------------------------------------------------- junction hop: at the end of an edge pick the next one ---------------------------------------------------------------- */
+  function hop(Rr, e, dirSign, wantCls, straightBias){
+    const nid = e.nodes && e.nodes.length ? e.nodes[dirSign > 0 ? e.nodes.length - 1 : 0] : null; const nd = nid !== null && nid !== undefined ? Rr.NODES[nid] : null; if(!nd) return null;
+    const fx = dirSign > 0 ? e.TX[e.n - 1] : -e.TX[0], fz = dirSign > 0 ? e.TZ[e.n - 1] : -e.TZ[0]; const opts = [];
+    for(const m of nd.mem){ const ne = Rr.EDGES[m.e]; if(!ne || ne === e || ne.rwy || ne.n < 3) continue; if(wantCls && ne.cls < wantCls[0]) continue; if(wantCls && ne.cls > wantCls[1]) continue; const d = m.s <= 0 ? 1 : -1, tx = d > 0 ? ne.TX[0] : -ne.TX[ne.n - 1], tz = d > 0 ? ne.TZ[0] : -ne.TZ[ne.n - 1], dot = tx * fx + tz * fz; opts.push({ e: ne, s: m.s <= 0 ? 0 : ne.n - 1, d, w: Math.max(0.05, 0.35 + dot * straightBias + 0.3) }); }
+    if(!opts.length) return null; let tot = 0; opts.forEach(o => { tot += o.w; }); let r = rand() * tot; for(const o of opts){ r -= o.w; if(r <= 0) return o; } return opts[0];
+  }
+
+  /* ---------------------------------------------------------------- pedestrians ---------------------------------------------------------------- */
+  const peds = [], cars = []; let parked = [], parkedAt = { x: 1e9, z: 1e9, rev: -1 }, pcols = null, pcolsAt = -1, tAcc = 0, ccols = null, pbodies = [];
+  function spawnPoint(px, pz, r0, r1){ const a = rand() * TAU, r = r0 + rand() * (r1 - r0); return [px + Math.cos(a) * r, pz + Math.sin(a) * r]; }
+  function trySpawnPed(px, pz){
+    const [x, z] = spawnPoint(px, pz, 25, 125), dn = WB.density(x, z); if(rand() > 0.15 + dn * 3.2) return false;
+    const n = WB.nearest(x, z, 26, 0, 3); if(!n || n.cls < 1 && rand() > 0.12) return false; const Rr = R(), e = Rr.EDGES[n.ei]; if(!e || e.rwy || e.n < 3 || e.cls > 3) return false;
+    peds.push({ e, s: n.i + n.t, dir: rand() < 0.5 ? 1 : -1, side: rand() < 0.5 ? 1 : -1, v: 1.1 + rand() * 0.7, ph: rand() * 6, hue: Math.floor(rand() * 360), seed: Math.floor(rand() * 1e6), wait: 0, x, z, y: 0, yaw: 0, mv: 0 }); return true;
+  }
+  function stepPed(p, dt, px, pz, pyaw){
+    const e = p.e, a = at(e, p.s), walk = e.geo ? e.geo.walk : 0, off = p.side * (a.hw + (walk > 0.3 ? walk * 0.55 : -0.2 - Math.min(0.3, a.hw * 0.2))), nx = -a.tz, nz = a.tx;
+    const fx = a.tx * p.dir, fz = a.tz * p.dir; let v = p.v; const dx = px - p.x, dz = pz - p.z, dd = Math.hypot(dx, dz); if(dd < 1.8 && (dx * fx + dz * fz) > 0) v = 0;          // someone (you) stands in the way
+    p.s += p.dir * v * dt / SP; const na = at(e, clamp(p.s, 0, e.n - 1));
+    if(p.s >= e.n - 1 || p.s <= 0){ const h = hop(R(), e, p.dir, [0, 3], 0.9); if(h){ p.e = h.e; p.s = h.s; p.dir = h.d; if(rand() < 0.5) p.side = -p.side; } else { p.dir = -p.dir; p.s = clamp(p.s, 0.01, e.n - 1.01); p.side = -p.side; } }
+    const tx = na.x + (-na.tz) * off, tz = na.z + na.tx * off; const mx = tx - p.x, mz = tz - p.z; p.x = p.init ? p.x + mx * Math.min(1, dt * 8) : tx; p.z = p.init ? p.z + mz * Math.min(1, dt * 8) : tz; p.init = 1; p.y = na.h + (na.br ? 0 : 0.12);
+    const ty = yawOf(fx, fz); p.yaw = p.yawInit ? p.yaw + wrap(ty - p.yaw) * Math.min(1, dt * 6) : ty; p.yawInit = 1; p.mv = clamp(v / 4, 0, 1.3); p.ph += dt * v * 2.4;
+  }
+
+  /* ---------------------------------------------------------------- traffic ---------------------------------------------------------------- */
+  const CAR = { hl: 2.35, hw: 0.95 };
+  const cruise = cls => cls >= 4 ? 25 : cls === 3 ? 17 : cls === 2 ? 12.5 : 9;
+  function trySpawnCar(px, pz){
+    const [x, z] = spawnPoint(px, pz, 80, 190); const n = WB.nearest(x, z, 40, 1, 4); if(!n || n.hw < 2.5) return false; const Rr = R(), e = Rr.EDGES[n.ei]; if(!e || e.rwy || e.n < 4) return false; const a = at(e, n.i + n.t); if(a.pad) return false;
+    const dn = WB.density(a.x, a.z); if(rand() > 0.35 + dn * 2.4) return false; const dir = rand() < 0.5 ? 1 : -1, lane = e.geo && e.geo.lanes > 1 ? Math.floor(rand() * e.geo.lanes) : 0, c = { e, s: n.i + n.t, dir, lane, v: cruise(e.cls) * (0.4 + rand() * 0.5), vm: 0.82 + rand() * 0.3, seed: Math.floor(rand() * 1e6), x: a.x, z: a.z, y: a.h, yaw: yawOf(a.tx * dir, a.tz * dir), pitch: 0, roll: 0, stuck: 0 };
+    for(const o of cars) if(Math.hypot(o.x - c.x, o.z - c.z) < 12) return false; if(Math.hypot(c.x - px, c.z - pz) < 70) return false; cars.push(c); return true;
+  }
+  function stepCar(c, dt, all, px, pz){
+    const e = c.e, a = at(e, c.s), g = e.geo || { lanes: 1, lw: 3.4, med: 0 }, laneOff = (g.med || 0) / 2 + (g.lw || 3.4) * (c.lane + 0.5), off = c.dir * Math.min(laneOff, Math.max(1.2, a.hw - 0.9));
+    let vt = cruise(e.cls) * c.vm; const R2 = (SP / Math.max(1e-3, turnAt(e, c.s))); vt = Math.min(vt, Math.sqrt(3.2 * Math.max(6, R2)) + 2);
+    const fx = a.tx * c.dir, fz = a.tz * c.dir, rx = -fz * -1, rz = fx;                                       // forward and right (x east, z south: right = (-fz, fx))
+    const chk = (ox, oz, vo) => { const dx = ox - c.x, dz = oz - c.z, f = dx * fx + dz * fz, side = Math.abs(dx * -fz + dz * fx); if(f > 0 && f < 34 && side < 2.4){ const gap = f - 2 * CAR.hl; vt = Math.min(vt, Math.max(0, (gap - 1.5) * 0.7 + vo * 0.6)); if(gap < 3.2) vt = 0; } };
+    for(const o of all) if(o !== c) chk(o.x, o.z, o.v); chk(px, pz, 0);
+    const acc = vt > c.v ? 2.2 : 6.5; c.v += clamp(vt - c.v, -acc * dt, acc * dt); if(c.v < 0.2 && vt === 0) c.stuck += dt; else c.stuck = 0;
+    c.s += c.dir * c.v * dt / SP; if(c.s >= e.n - 1 || c.s <= 0){ const h = hop(R(), e, c.dir, [1, 4], 1.4); if(h){ c.e = h.e; c.s = h.s; c.dir = h.d; c.lane = c.e.geo && c.e.geo.lanes > 1 ? Math.min(c.lane, c.e.geo.lanes - 1) : 0; } else { c.dir = -c.dir; c.s = clamp(c.s, 0.01, e.n - 1.01); } }
+    const na = at(c.e, clamp(c.s, 0, c.e.n - 1)), ng = c.e.geo || g, lo = c.dir * Math.min((ng.med || 0) / 2 + (ng.lw || 3.4) * (c.lane + 0.5), Math.max(1.2, na.hw - 0.9)), tx = na.x + (-na.tz) * lo, tz = na.z + na.tx * lo;
+    const px0 = c.x, pz0 = c.z; c.x = c.init ? c.x + (tx - c.x) * Math.min(1, dt * 10) : tx; c.z = c.init ? c.z + (tz - c.z) * Math.min(1, dt * 10) : tz; c.init = 1; c.y = na.h;
+    if(Math.hypot(c.x - px0, c.z - pz0) > 0.02){ const ty = yawOf(c.x - px0, c.z - pz0); c.yaw = c.yawInit ? c.yaw + wrap(ty - c.yaw) * Math.min(1, dt * 7) : ty; c.yawInit = 1; }
+    const k0 = at(c.e, clamp(c.s - 0.6, 0, c.e.n - 1)), k1 = at(c.e, clamp(c.s + 0.6, 0, c.e.n - 1)); c.pitch = clamp(Math.atan2((k1.h - k0.h) * c.dir, SP * 1.2) * 0.9, -0.3, 0.3);
+  }
+
+  /* ---------------------------------------------------------------- parked cars (pure functions of roads + buildings) ---------------------------------------------------------------- */
+  function kerbCars(px, pz, rad, out){
+    const I = WB._internal.roadIndex(); if(!I) return; const C = I.CELL;
+    for(let a = Math.floor((px - rad) / C); a <= Math.floor((px + rad) / C); a++) for(let b = Math.floor((pz - rad) / C); b <= Math.floor((pz + rad) / C); b++){ const l = I.g.get(a * 100003 + b); if(!l) continue;
+      for(let q = 0; q < l.length; q += 2){ const e = I.E[l[q]], i = l[q + 1]; if(e.cls < 1 || e.cls > 2 || e.rwy || e.PAD[i] || i < 3 || i > e.n - 4) continue; const sx = e.X[i], sz = e.Z[i]; if((sx - px) ** 2 + (sz - pz) ** 2 > rad * rad) continue;
+        const key = hh(Math.round(sx * 0.5), Math.round(sz * 0.5)), dn = WB.density(sx, sz); if(dn < 0.02 && (key & 15) > 0) continue; if(rnd(key, 1) > 0.05 + dn * 1.7) continue;
+        const side = rnd(key, 2) < 0.5 ? -1 : 1, hw = e.W[i] / 2, off = side * (hw - 1.15), nx = -e.TZ[i], nz = e.TX[i], x = sx + nx * off, z = sz + nz * off, dir = side > 0 ? 1 : -1;
+        if(WB.inside(x, z, 1.2)) continue; if(e.W[i] < 6.2) continue; { const o = WB.nearest(x, z, 20, undefined, undefined, l[q]); if(o && o.c < 1.0) continue; } out.push({ x, y: e.H[i], z, yaw: yawOf(e.TX[i] * dir, e.TZ[i] * dir) + (rnd(key, 3) - 0.5) * 0.05, seed: key % 100000 }); } }
+  }
+  function lotCars(F, out){
+    const pl = WB.place(F); if(pl.hidden) return; const d = WB.describe(F); if(F.poly) return; if(F._pkRev === pl && F._pk){ out.push(...F._pk); return; }
+    const list = [], k = d.kind, key = F.id, N = pl.N, tx = -N[1], tz = N[0], yawN = yawOf(N[0], N[1]), push = (x, z, yaw, sd) => { if(WB.clearance(x, z) < 1.4) return; if(WB.inside(x, z, 1.0)) return; list.push({ x, y: T.height(x, z), z, yaw, seed: sd }); };
+    if(k === 'house' || k === 'cabin' || k === 'farm' || k === 'shop' || k === 'apt'){ const n = k === 'apt' ? 2 : 1; for(let j = 0; j < n; j++){ if(rnd(key, 50 + j) > (k === 'house' ? 0.62 : 0.4)) continue; const u = (rnd(key, 60 + j) < 0.5 ? -1 : 1) * pl.w * (0.18 + 0.12 * j), dist = pl.d / 2 + 3.4 + j * 0.2; push(pl.X + N[0] * dist + tx * u, pl.Z + N[1] * dist + tz * u, yawN + (rnd(key, 70 + j) < 0.5 ? 0 : Math.PI) + (rnd(key, 71) - 0.5) * 0.06, hh(key, 80 + j) % 100000); } }
+    else if(k === 'bigbox' || k === 'industrial' || k === 'block' || k === 'tower' || k === 'podium' || k === 'terminal'){ const rows = Math.min(3, 1 + Math.floor(F.area / 2500)), per = Math.min(16, Math.floor(pl.w / 3.3)); for(let r = 0; r < rows; r++) for(let j = 0; j < per; j++){ if(rnd(key, 100 + r * 20 + j) > 0.5) continue; const u = (j - (per - 1) / 2) * 3.3, dist = pl.d / 2 + 6 + r * 6.4; push(pl.X + N[0] * dist + tx * u, pl.Z + N[1] * dist + tz * u, yawN + Math.PI / 2 * (rnd(key, 300 + j) < 0.5 ? 0 : 0) + (rnd(key, 400 + j) < 0.5 ? 0 : Math.PI) + Math.PI / 2 * 0, hh(key, 500 + r * 20 + j) % 100000); } }
+    F._pk = list; F._pkRev = pl; out.push(...list);
+  }
+  function refreshParked(px, pz){
+    if(Math.hypot(px - parkedAt.x, pz - parkedAt.z) < 25 && parkedAt.rev === WB._internal.REVN()) return; parkedAt = { x: px, z: pz, rev: WB._internal.REVN() }; const out = [], rad = 230;
+    kerbCars(px, pz, rad, out); const CH = WB.CH; for(let a = Math.floor((px - rad) / CH); a <= Math.floor((px + rad) / CH); a++) for(let b = Math.floor((pz - rad) / CH); b <= Math.floor((pz + rad) / CH); b++) for(const F of WB.list(a, b)) if((F.x - px) ** 2 + (F.z - pz) ** 2 < rad * rad) lotCars(F, out);
+    parked = out; pcols = null; pbodies = null;
+  }
+
+  /* ---------------------------------------------------------------- the public face ---------------------------------------------------------------- */
+  function step(dt, px, pz, pspeed){
+    const Rr = R(); if(!Rr || !Rr.EDGES) return; dt = Math.min(dt, 0.1); tAcc += dt; refreshParked(px, pz);
+    const dn = WB.density(px, pz), wantP = Math.round(10 + dn * 150), wantC = Math.round(5 + dn * 70);
+    for(let i = peds.length - 1; i >= 0; i--){ const p = peds[i]; if(Math.hypot(p.x - px, p.z - pz) > 150) peds.splice(i, 1); }
+    for(let i = cars.length - 1; i >= 0; i--){ const c = cars[i]; if(Math.hypot(c.x - px, c.z - pz) > 215 || c.stuck > 30) cars.splice(i, 1); }
+    for(let k = 0; k < 4 && peds.length < Math.min(70, wantP); k++) trySpawnPed(px, pz); for(let k = 0; k < 2 && cars.length < Math.min(34, wantC); k++) trySpawnCar(px, pz);
+    for(const p of peds) stepPed(p, dt, px, pz); for(const c of cars) stepCar(c, dt, cars, px, pz); ccols = null;
+  }
+  function fill(px, pz, npcR, carR, putPerson, putCar){
+    for(const p of peds){ const dx = p.x - px, dz = p.z - pz; if(dx * dx + dz * dz > npcR * npcR) continue; putPerson(p.x, p.y, p.z, p.yaw, p.ph, p.mv, pack(hsl(p.hue, 55, 52)), pack(hsl((p.hue * 7 + 40) % 360, 30, 24))); }
+    for(const c of cars){ const dx = c.x - px, dz = c.z - pz; if(dx * dx + dz * dz > carR * carR) continue; putCar(c.x, c.y, c.z, c.yaw, c.pitch, 0, c.seed); }
+    for(const c of parked){ const dx = c.x - px, dz = c.z - pz; if(dx * dx + dz * dz > carR * carR) continue; putCar(c.x, c.y, c.z, c.yaw, 0, 0, c.seed); }
+  }
+  /* stride-8 colliders (people on foot) for every car within 40 m of (px, pz) */
+  function cols(px, pz){ const out = []; const add = c => { if((c.x - px) ** 2 + (c.z - pz) ** 2 > 1600) return; out.push(0, c.x, c.z, CAR.hw + 0.1, CAR.hl + 0.1, Math.cos(c.yaw), Math.sin(c.yaw), c.y + 1.5); }; parked.forEach(add); cars.forEach(add); return Float32Array.from(out); }
+  /* kinematic bodies (traffic.js shape) for the cars you drive: parked + moving cars within 60 m */
+  function bodies(px, pz){ const out = []; const add = (c, u) => { if((c.x - px) ** 2 + (c.z - pz) ** 2 > 3600) return; out.push({ s: { x: c.x, z: c.z, yaw: c.yaw, u: u || 0, v: 0, r: 0 }, hl: CAR.hl, hw: CAR.hw, fixed: true }); }; parked.forEach(c => add(c, 0)); cars.forEach(c => add(c, c.v)); return out; }
+  const reset = () => { peds.length = 0; cars.length = 0; parked = []; parkedAt = { x: 1e9, z: 1e9, rev: -1 }; };
+  return { step, fill, cols, bodies, reset, count: () => ({ peds: peds.length, cars: cars.length, parked: parked.length }), _peds: peds, _cars: cars, _parked: () => parked, seed: s => { seedN = s >>> 0; } };
+});
