@@ -58,7 +58,7 @@
   /* one frame of movement. P = { x, y, z, vx, vz, vy, grounded } (velocities set by the caller); env = { sets, disabled, ground(x, z) → terrain/floor height, grav, jump (m/s, 0 = no jump this frame) }. Returns P. */
   function step(P, dt, env){
     const sets = env.sets, dis = env.disabled, sp = Math.hypot(P.vx, P.vz), n = Math.max(1, Math.ceil(sp * dt / 0.25)), sdt = dt / n;
-    for(let i = 0; i < n; i++){ const o = resolve(P.x + P.vx * sdt, P.z + P.vz * sdt, P.y, sets, dis); P.x = o.x; P.z = o.z; }
+    for(let i = 0; i < n; i++){ const o = resolve(P.x + P.vx * sdt, P.z + P.vz * sdt, P.y, sets, dis); P.x = o.x; P.z = o.z; if(env.rail){ const q = env.rail(P.x, P.z, P.y); if(q){ P.x = q.x; P.z = q.z; } } }          // env.rail: a bridge's parapet keeps you on the deck (optional)
     const gy = Math.max(env.ground(P.x, P.z), support(P.x, P.z, P.y, sets, dis)), onG = P.y <= gy + 0.03;
     if(onG && P.vy <= 0 && env.jump) P.vy = env.jump;
     P.vy -= env.grav * dt; let ny = P.y + P.vy * dt;

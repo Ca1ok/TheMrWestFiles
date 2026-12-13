@@ -1,0 +1,28 @@
+/* Westnida bridges, rivers and driveways: decks you can stand / drive on, parapets, wading, no hovering roads, a drive for every house.  node tests/westbridge.test.js */
+global.self = global; global.RW_BETA = true; const P = p => require('../' + p);
+P('os/lib/worldgen.js'); P('os/lib/buildgen.js'); const T = P('os/realworld/terrain.js'); global.RWMesh = P('os/realworld/mesh.js'); const Phys = P('os/realworld/phys.js'); const WB = P('os/realworld/westbuild.js');
+const RD = T.roadsMod(); let fails = 0; const ok = (c, m) => { if(!c){ fails++; console.log('FAIL', m); } else console.log('ok  ', m); };
+/* 1. every road sample over open water is a bridge */
+let wet = 0, wetNoBr = 0; RD.EDGES.forEach(e => { for(let i = 0; i < e.n; i++) if(T.rawLand(e.X[i], e.Z[i]) < 0.3){ wet++; if(!e.BR[i]) wetNoBr++; } }); ok(wet > 500 && wetNoBr === 0, 'every road sample over water is a bridge: ' + wet + ' samples, ' + wetNoBr + ' without');
+/* 2. deck, water and parapet semantics on 60 bridges */
+let n = 0, bad = 0; const spots = []; RD.EDGES.forEach(e => { if(e.cls < 1) return; for(let i = 3; i < e.n - 3; i += 5) if(e.BR[i - 2] && e.BR[i + 2] && T.rawLand(e.X[i], e.Z[i]) < -0.3 && spots.length < 60) spots.push([e, i]); });
+for(const [e, i] of spots){ n++; const x = e.X[i], z = e.Z[i], h = e.H[i], hw = e.W[i] / 2, nx = -e.TZ[i], nz = e.TX[i];
+  const onDeck = Math.abs(T.groundRef(x, z, h) - h) < 0.05 && !T.isWaterAt(x, z, h), under = T.groundRef(x, z, 0) < 0.05 && T.isWaterAt(x, z, 0), bx = x + nx * (hw + 1.2), bz = z + nz * (hw + 1.2), off = T.height(bx, bz) > h - 1 || T.groundRef(bx, bz, h) < h - 1, rail = T.railPush(x + nx * (hw - 0.05), z + nz * (hw - 0.05), h, 0.4); if(!(onDeck && under && off && rail)) bad++; }
+ok(n >= 30 && bad === 0, 'bridges: stand on the deck, water below, fall off the side, parapet pushes back (' + n + ' checked, ' + bad + ' bad)');
+/* 3. walk the longest ordinary bridge end to end with the real player controller + the game's water rule */
+let best = null; RD.EDGES.forEach(e => { if(e.cls < 1) return; let r = 0, s = 0; for(let i = 0; i < e.n; i++){ if(e.BR[i] && T.rawLand(e.X[i], e.Z[i]) < -0.3){ if(!r) s = i; r++; if(r > (best ? best.r : 0)) best = { e, s, r }; } else r = 0; } });
+const { e: be, s: bs, r: br } = best, i0 = Math.max(0, bs - 6), i1 = Math.min(be.n - 1, bs + br + 6); const pl = { x: be.X[i0], z: be.Z[i0], y: T.height(be.X[i0], be.Z[i0]), vx: 0, vy: 0, vz: 0, grounded: true }; let reverts = 0, maxDy = 0, prevY = pl.y, maxFall = 0;
+const env = { sets: [], disabled: [], ground: (x, z) => T.groundRef(x, z, pl.y, true), rail: (x, z, y) => T.railPush(x, z, y, 0.4), grav: 24, jump: 0 };
+for(let i = i0 + 1; i <= i1; i++){ const tx = be.X[i], tz = be.Z[i]; for(let k = 0; k < 400; k++){ const dx = tx - pl.x, dz = tz - pl.z, d = Math.hypot(dx, dz); if(d < 0.6) break; pl.vx = dx / d * 5; pl.vz = dz / d * 5; const px = pl.x, pz = pl.z; Phys.step(pl, 1 / 60, env); if(T.isWaterAt(pl.x, pl.z, pl.y, true)){ pl.x = px; pl.z = pz; reverts++; } maxDy = Math.max(maxDy, Math.abs(pl.y - prevY)); prevY = pl.y; maxFall = Math.max(maxFall, be.H[i] - pl.y); } }
+ok(reverts === 0 && maxFall < 0.6 && maxDy < 0.35, 'walked a ' + br * 8 + ' m river bridge: water reverts ' + reverts + ', max drop below deck ' + maxFall.toFixed(2) + ' m, biggest per-frame height change ' + maxDy.toFixed(2) + ' m');
+/* walking off the side into deep water is stopped (no wading in a canal) and the parapet keeps you on */
+const mid = bs + (br >> 1), mx = be.X[mid], mz = be.Z[mid], mh = be.H[mid], mnx = -be.TZ[mid], mnz = be.TX[mid]; const q = { x: mx, z: mz, y: mh, vx: mnx * 6, vz: mnz * 6, vy: 0, grounded: true }; for(let k = 0; k < 240; k++) Phys.step(q, 1 / 60, { sets: [], disabled: [], ground: (x, z) => T.groundRef(x, z, q.y, true), rail: (x, z, y) => T.railPush(x, z, y, 0.4), grav: 24, jump: 0 }); ok(q.y > mh - 0.3, 'running at the parapet for 4 s: still on the deck (y ' + q.y.toFixed(2) + ' vs ' + mh.toFixed(2) + ')');
+/* 4. shallow rivers can be waded, the sea cannot */
+let shallow = null, deep = null; for(let x = 0; x < 9000 && !(shallow && deep); x += 37) for(let z = 0; z < 6000 && !(shallow && deep); z += 41){ const l = T.land(x, z); if(l < -0.2 && l > -1.1 && !shallow) shallow = [x, z]; if(l < -3 && !deep) deep = [x, z]; }
+ok(shallow && !T.isWaterAt(shallow[0], shallow[1], 0, true) && T.isWaterAt(shallow[0], shallow[1], 0, false), 'shallow water: wadable on foot, blocked for cars'); ok(deep && T.isWaterAt(deep[0], deep[1], 0, true), 'deep water stays out of bounds');
+/* 5. no hovering roads: ribbon height vs the terrain it is draped on (centre line, non-bridge) */
+let up = 0, tot = 0; RD.EDGES.forEach(e => { if(e.cls < 1) return; for(let i = 0; i < e.n; i += 2){ if(e.BR[i]) continue; tot++; if(e.H[i] - T.height(e.X[i], e.Z[i]) > 0.3) up++; } }); ok(up / tot < 0.01, 'road centre lines sit on the ground (' + (100 * up / tot).toFixed(2) + ' % more than 30 cm above it, bridges excluded)');
+/* 6. driveways */
+let need = 0, has = 0, reach = 0; for(const F of WB.footprints()){ const d = WB.describe(F); if(F.poly || d.kind === 'shed') continue; const p = WB.place(F); if(p.hidden) continue; need++; const dr = WB.driveway(F); if(!dr) continue; has++; const last = dr.pts[dr.pts.length - 1], nr = WB.nearest(last[0], last[1], 6); if(dr.stub || (nr && nr.c < 1.3)) reach++; }
+ok(has / need > 0.95, 'buildings with a driveway: ' + has + ' / ' + need + ' (' + (100 * has / need).toFixed(1) + ' %)'); ok(reach / has > 0.99, 'drives end at a street edge or are a short pad (' + reach + '/' + has + ')');
+console.log(fails ? fails + ' FAILED' : 'ALL OK'); process.exit(fails ? 1 : 0);

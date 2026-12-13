@@ -74,6 +74,16 @@
     const h = landBetaRaw(x, z); if(h < -0.3) return h; const R = roadsMod(); if(!R) return h; const c = R.corridor(x, z, true); if(!c) return h;
     const pl = c.hw + 4.6, dev = Math.abs(c.h - 0.02 - h), w = 1 - sm(pl, pl + Math.max(8 + 0.3 * c.hw, dev * 2.4), c.d); return w > 0 ? h + (c.h - 0.02 - h) * w : h;          // a flat platform wider than the road (the 4 m ground mesh can never poke through the ribbon), then a graded verge
   }
+  /* ---------- BRIDGES + RIVERS (beta): what you actually stand / drive on, and where you may not go ----------
+   * height() is the ground (the sea is a flat plane at SEA). A bridge deck is a second surface above it: groundRef(x, z, y) gives the deck when feet at y are on / just above it, else the ground,
+   * so you can cross a river by bridge, walk or drive under it, and fall off its side. A shallow river (< WADE m deep) can be waded on foot (the seabed is the ground); the sea, lakes and
+   * canals are deeper, so they stay out of bounds — except on a bridge. railPush() is the bridge's parapet: it keeps you on the deck. */
+  const WADE = 1.35;
+  const deckOf = (x, z, y) => { if(!BETA) return null; const R = roadsMod(); if(!R || !R.deckAt) return null; const d = R.deckAt(x, z, y); return d && Math.abs(d.off) <= d.hw + 0.25 ? d : null; };
+  const groundRef = (x, z, y, wade) => { const g = height(x, z); if(!BETA) return g; if(y === undefined) return g; const d = deckOf(x, z, y); if(d && d.h > g) return d.h; if(wade){ const w = land(x, z); if(w < SEA + 0.12 && w > SEA - WADE) return w; } return g; };
+  const isWaterAt = (x, z, y, wade) => { if(!isWater(x, z)) return false; if(!BETA) return true; if(y !== undefined && deckOf(x, z, y)) return false; return !(wade && land(x, z) > SEA - WADE); };
+  /* keeps something of radius r that stands on a deck inside its parapet; returns { x, z } or null when it is not on a deck */
+  const railPush = (x, z, y, r) => { if(!BETA) return null; const R = roadsMod(); if(!R || !R.deckAt) return null; const d = R.deckAt(x, z, y); if(!d || y < d.h - 0.5) return null; const lim = d.hw - 0.2 - (r || 0.4), a = Math.abs(d.off); if(a <= lim) return null; const k = (a - lim) * (d.off > 0 ? 1 : -1); return { x: x - d.nx * k, z: z - d.nz * k }; };
   /* where a player appears: on the lowland road nearest the middle of the big city on the east side, facing along it */
   let SPN = null;
   function spawn(){
@@ -106,5 +116,5 @@
     let n = 0; for(let k = 0; k < 4000 && n < 9; k++){ const x = -2000 + hh(k, 77) * 4000, z = -1900 + hh(k, 91) * 1900, h = landRaw(x, z); if(h < 26 || h > 80 || slope(x, z) > 0.07) continue; if(LM.some(m => m.type === 'cabin' && Math.hypot(m.x - x, m.z - z) < 90)) continue; LM.push({ type: 'cabin', x, z, y: h, yaw: Math.PI / 4 }); n++; }
     return LM;
   }
-  return { setup, height, land, isWater, depth, slope, nat, vn, hh, sm, rwy, RWY, TAXI, SEA, field, spineDist, ridge, pier, onPier, landmarks, beta: BETA, rawLand: (x, z) => BETA ? landBetaRaw(x, z) : landOld(x, z), spawn: () => BETA ? spawn() : null, roadsMod: () => BETA ? roadsMod() : null };
+  return { groundRef, isWaterAt, railPush, deckOf, WADE, setup, height, land, isWater, depth, slope, nat, vn, hh, sm, rwy, RWY, TAXI, SEA, field, spineDist, ridge, pier, onPier, landmarks, beta: BETA, rawLand: (x, z) => BETA ? landBetaRaw(x, z) : landOld(x, z), spawn: () => BETA ? spawn() : null, roadsMod: () => BETA ? roadsMod() : null };
 });

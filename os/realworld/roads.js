@@ -321,11 +321,18 @@
     if(t > 0 && (p[1] || p[2])){ let sw = 0, sh = 0; for(const r of p){ if(!r) continue; const g = 1 - sm(0, 7, r.sc); if(g <= 0) continue; sw += g; sh += g * r.h; } if(sw > 0) h = a.h + (sh / sw - a.h) * t; }
     return { d: a.d, h, hw: a.hw, w: a.hw * 2, cls: a.e.cls, br: a.br, e: a.e.id, i: a.i, t: a.t };
   }
+  /* BRIDGE DECK under (x, z) for something whose feet are at height y: the highest bridge deck whose asphalt (or rail line) covers the point and that is at most 0.6 m above y (a step).
+   * Roads on the ground need nothing: the terrain is levelled to them. Returns { h, hw, off, nx, nz, px, pz, e, i } or null; `off` = signed metres from the centre line (+ = left of travel, (-TZ, TX)). */
+  function deckAt(x, z, y){
+    const p = probe(x, z, false); if(!p) return null; let best = null;
+    for(const a of p){ if(!a || !a.br || a.sc > 0.35) continue; if(a.h > y + 0.6) continue; if(!best || a.h > best.h) best = a; }
+    if(!best) return null; const e = best.e, i = best.i, nx = -e.TZ[i], nz = e.TX[i]; return { h: best.h, hw: best.hw, off: (x - best.px) * nx + (z - best.pz) * nz, nx, nz, px: best.px, pz: best.pz, e: e.id, i };
+  }
   function locate(x, z){
     const p = probe(x, z, false); if(!p) return null; const a = p[0], e = a.e, nx = -e.TZ[a.i], nz = e.TX[a.i], off = (x - a.px) * nx + (z - a.pz) * nz;
     return { e: e.id, i: a.i, t: a.t, x: a.px, z: a.pz, h: a.h, d: a.d, off, side: off >= 0 ? 1 : -1, hw: a.hw, walk: e.geo.walk, cls: e.cls };
   }
   const frame = (e, i, off) => { const nx = -e.TZ[i], nz = e.TX[i]; return [e.X[i] + nx * off, e.H[i], e.Z[i] + nz * off]; };
   const near = (x0, z0, x1, z1) => EDGES ? EDGES.filter(e => e.x1 + e.hwMax > x0 && e.x0 - e.hwMax < x1 && e.z1 + e.hwMax > z0 && e.z0 - e.hwMax < z1) : [];
-  return { init, corridor, locate, surface: shared, junctions, get JUNCTIONS(){ return JUNCS; }, frame, near, geoOf, get EDGES(){ return EDGES; }, get NODES(){ return NODES; }, get OVERPASSES(){ return OVERS; }, clearance: o => hAt(EDGES[o.u], o.su) - hAt(EDGES[o.l], o.sl), DECK, SPACING, CLEAR, GRADE, PLAT, ready: () => !!EDGES };
+  return { init, corridor, locate, deckAt, surface: shared, junctions, get JUNCTIONS(){ return JUNCS; }, frame, near, geoOf, get EDGES(){ return EDGES; }, get NODES(){ return NODES; }, get OVERPASSES(){ return OVERS; }, clearance: o => hAt(EDGES[o.u], o.su) - hAt(EDGES[o.l], o.sl), DECK, SPACING, CLEAR, GRADE, PLAT, ready: () => !!EDGES };
 });

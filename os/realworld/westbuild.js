@@ -36,16 +36,16 @@
   function outline(F, X, Z, sc){ sc = sc || 1; if(F.poly){ const dx = X - F.x, dz = Z - F.z; return F.poly.map(q => [F.x + (q[0] - F.x) * sc + dx, F.z + (q[1] - F.z) * sc + dz]); } const c = Math.cos(F.ang), s = Math.sin(F.ang), a = F.w / 2 * sc, b = F.d / 2 * sc; return [[-a, -b], [a, -b], [a, b], [-a, b]].map(q => [X + q[0] * c - q[1] * s, Z + q[0] * s + q[1] * c]); }
   const inPoly = (pts, x, z) => { let c = false; for(let i = 0, j = pts.length - 1; i < pts.length; j = i++){ const a = pts[i], b = pts[j]; if((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
   /* is (x, z) inside (or within `pad` m of) any building? REFERENCE footprints only (see insideAny for the infill too) */
-  function insideRef(x, z, pad){
+  function insideRef(x, z, pad, skip){
     load(); pad = pad || 0; const cx = Math.floor(x / CH), cz = Math.floor(z / CH);
     for(let a = cx - 1; a <= cx + 1; a++) for(let b = cz - 1; b <= cz + 1; b++){ const l = CHK.get(a * 100003 + b); if(!l) continue;
-      for(const F of l){ if(F.poly){ if(x < F.bb[0] - pad || x > F.bb[2] + pad || z < F.bb[1] - pad || z > F.bb[3] + pad) continue; if(inPoly(F.poly, x, z)) return true; if(pad > 0){ for(let i = 0; i < F.poly.length; i++){ const p = F.poly[i], q = F.poly[(i + 1) % F.poly.length]; if(segDist(x, z, p[0], p[1], q[0], q[1]) < pad) return true; } } continue; }
+      for(const F of l){ if(F === skip) continue; if(F.poly){ if(x < F.bb[0] - pad || x > F.bb[2] + pad || z < F.bb[1] - pad || z > F.bb[3] + pad) continue; if(inPoly(F.poly, x, z)) return true; if(pad > 0){ for(let i = 0; i < F.poly.length; i++){ const p = F.poly[i], q = F.poly[(i + 1) % F.poly.length]; if(segDist(x, z, p[0], p[1], q[0], q[1]) < pad) return true; } } continue; }
         const dx = x - F.x, dz = z - F.z, R = Math.hypot(F.w, F.d) / 2 + pad; if(dx * dx + dz * dz > R * R) continue; const c = Math.cos(F.ang), s = Math.sin(F.ang), u = dx * c + dz * s, v = -dx * s + dz * c; if(Math.abs(u) <= F.w / 2 + pad && Math.abs(v) <= F.d / 2 + pad) return true; } }
     return false;
   }
-  function inside(x, z, pad){
-    if(insideRef(x, z, pad)) return true; pad = pad || 0; const cx = Math.floor(x / CH), cz = Math.floor(z / CH);
-    for(let a = cx - 1; a <= cx + 1; a++) for(let b = cz - 1; b <= cz + 1; b++) for(const F of infill(a, b)){ const dx = x - F.x, dz = z - F.z, R = Math.hypot(F.w, F.d) / 2 + pad; if(dx * dx + dz * dz > R * R) continue; const c = Math.cos(F.ang), s = Math.sin(F.ang), u = dx * c + dz * s, v = -dx * s + dz * c; if(Math.abs(u) <= F.w / 2 + pad && Math.abs(v) <= F.d / 2 + pad) return true; }
+  function inside(x, z, pad, skip){
+    if(insideRef(x, z, pad, skip)) return true; pad = pad || 0; const cx = Math.floor(x / CH), cz = Math.floor(z / CH);
+    for(let a = cx - 1; a <= cx + 1; a++) for(let b = cz - 1; b <= cz + 1; b++) for(const F of infill(a, b)){ if(F === skip) continue; const dx = x - F.x, dz = z - F.z, R = Math.hypot(F.w, F.d) / 2 + pad; if(dx * dx + dz * dz > R * R) continue; const c = Math.cos(F.ang), s = Math.sin(F.ang), u = dx * c + dz * s, v = -dx * s + dz * c; if(Math.abs(u) <= F.w / 2 + pad && Math.abs(v) <= F.d / 2 + pad) return true; }
     return false;
   }
   function segDist(x, z, ax, az, bx, bz){ const dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz || 1; let t = ((x - ax) * dx + (z - az) * dz) / L; t = clamp(t, 0, 1); return Math.hypot(x - ax - dx * t, z - az - dz * t); }
@@ -135,6 +135,34 @@
     return (g[j * w + i] * (1 - tx) + g[j * w + i + 1] * tx) * (1 - tz) + (g[(j + 1) * w + i] * (1 - tx) + g[(j + 1) * w + i + 1] * tx) * tz;
   }
 
+
+  /* ============================== DRIVEWAYS ============================== */
+  /* Every building that is not a shed gets a paved drive from its front to the nearest street (garage door for a house with a garage, the front door otherwise, a wide apron for shops and
+   * factories). Like everything else it is derived from footprint + CURRENT roads: edit the roads and the drive re-aims. Returns { pts: [[x, z] start .. end at the asphalt edge], w, u, v } or null
+   * (no street within 70 m, or something — another building, another road, water — is in the way). `u`/`v` = where it leaves the building (local frame), reused to park the car on it. */
+  function driveway(F){
+    const pl = place(F); if(F._dr !== undefined && F._drPl === pl) return F._dr; F._drPl = pl; F._dr = null; if(pl.hidden || F.poly || !pl.near) return null; const d = describe(F), k = d.kind; if(k === 'shed') return null;
+    let u = 0, v = pl.d / 2 + 0.1, w = 3, id = F.id;
+    if(k === 'house'){ const garage = pl.w > 11 && pl.d > 7 && rnd(id, 4) < 0.7; if(garage){ const side = rnd(id, 5) < 0.5 ? -1 : 1, gw = clamp(pl.w * 0.34, 4.6, 6.2); u = side * (pl.w / 2 - gw / 2); v = pl.d / 2 + 0.8; w = Math.max(3, gw - 1.2); } else { u = (rnd(id, 6) - 0.5) * pl.w * 0.3; v = pl.d / 2 + (pl.w > 6 && rnd(id, 8) < 0.7 ? 1.95 : 0.15); w = 2.6; } }
+    else if(k === 'cabin' || k === 'farm'){ u = k === 'farm' ? 0 : pl.w * 0.2; w = k === 'farm' ? 4.5 : 2.4; }
+    else if(k === 'shop' || k === 'apt'){ u = (rnd(id, 2) - 0.5) * pl.w * 0.3; w = k === 'apt' ? 4 : 3.4; }
+    else { u = 0; w = 7; v = pl.d / 2 + 0.2; if(k === 'tower' || k === 'block' || k === 'podium' || k === 'terminal') { u = (rnd(id, 2) - 0.5) * pl.w * 0.3; w = 5.5; } }
+    const ux = Math.cos(pl.yaw), uz = Math.sin(pl.yaw), sx = pl.X + ux * u + pl.N[0] * v, sz = pl.Z + uz * u + pl.N[1] * v; let nr = pl.near; const reach = k === 'house' || k === 'cabin' || k === 'farm' || k === 'industrial' ? 260 : 80;
+    if(!nr || Math.hypot(sx - nr.px, sz - nr.pz) - nr.hw > 70) nr = nearest(sx, sz, reach, 0, 3) || nr; if(!nr) return null;
+    /* try routes to several points along the street (the nearest first), each straight or as an L out of the front, until one is clear of other buildings, other roads and water */
+    const Rr = getR(), e = Rr && Rr.EDGES[nr.ei], ownC = Math.cos(F.ang), ownS = Math.sin(F.ang);
+    const clear = (line) => { const pts = []; for(let a = 0; a < line.length - 1; a++){ const A = line[a], B = line[a + 1], len = Math.hypot(B[0] - A[0], B[1] - A[1]), n = Math.max(1, Math.ceil(len / 2));
+        for(let q = (a ? 1 : 0); q <= n; q++){ const t = q / n, x = A[0] + (B[0] - A[0]) * t, z = A[1] + (B[1] - A[1]) * t; if(T.land(x, z) < 0.2) return null; const last = a === line.length - 2 && q === n;
+          if(!last && pts.length > 1){ const ox = x - pl.X, oz = z - pl.Z, uu = ox * ownC + oz * ownS, vv = -ox * ownS + oz * ownC; if(Math.abs(uu) <= F.w / 2 * pl.sc + 0.5 && Math.abs(vv) <= F.d / 2 * pl.sc + 0.5) return null; if(inside(x, z, 0.5, F)) return null; const o = nearest(x, z, 12, undefined, undefined, nr.ei); if(o && o.c < 0.6) return null; } pts.push([x, z]); } } return pts; };
+    const tryEnd = (px, pz, hw) => { const dx = sx - px, dz = sz - pz, dl = Math.hypot(dx, dz) || 1; if(dl < hw + 0.2) return null; const ex = px + dx / dl * (hw + 0.05), ez = pz + dz / dl * (hw + 0.05), L = Math.hypot(sx - ex, sz - ez); if(L > reach) return null;
+      const out = Math.min(5, L * 0.45), wx = sx + pl.N[0] * out, wz = sz + pl.N[1] * out; for(const line of [[[sx, sz], [ex, ez]], out >= 1 && L - out >= 1.5 ? [[sx, sz], [wx, wz], [ex, ez]] : null]){ if(!line) continue; const pts = clear(line); if(pts) return { pts, L }; } return null; };
+    let res = tryEnd(nr.px, nr.pz, nr.hw);
+    if(!res && e) for(const dk of [1, -1, 2, -2, 3, -3, 4, -4]){ const i = clamp(nr.i + dk, 1, e.n - 2); if(e.PAD[i]) continue; res = tryEnd(e.X[i], e.Z[i], e.W[i] / 2); if(res) break; }
+    if(!res){ for(const len of [5, 2.6, 1.4]){ const ex = sx + pl.N[0] * len, ez = sz + pl.N[1] * len, st = clear([[sx, sz], [ex, ez]]); if(st) return F._dr = { pts: st, w, u, v, L: len, stub: true }; } const ex = sx + pl.N[0] * 1.2, ez = sz + pl.N[1] * 1.2; if(T.land(ex, ez) > 0.2) return F._dr = { pts: [[sx, sz], [ex, ez]], w, u, v, L: 1.2, stub: true }; return null; }          /* no clear way to the street: at least a paved pad in front */
+    const pts = res.pts, L = res.L;
+    return F._dr = { pts, w, u, v, L };
+  }
+
   /* ============================== 3. what a building IS (kind, floors, height, palette) ============================== */
   /* Chosen from footprint size, how elongated it is, the building density around it (downtown vs. village vs. farmland), the airport zone and the picture's two blues (darker = commercial /
    * civic, lighter = residential). Deterministic from the footprint alone (id = hash of its place): the same footprint is always the same building, wherever the roads go. */
@@ -180,5 +208,5 @@
     return F._d = { kind, fl, fh, h, glassy, pal, seed: id, city, el, tall: h >= 25 };
   }
 
-  return { infill, all, urbanAmt, describe, WALL_RES, ROOF_RES, _internal: { REVN: () => REV, hh, rnd, clamp, sm, nearest, outline, inPoly, segDist, roadIndex, TAU, FH, getR, load, ringPts }, M, T, CH, list, inside, density, place, setRoads, refresh, footprints: () => load(), clearance, nearest, outline, rnd, hh, sm, clamp };
+  return { driveway, infill, all, urbanAmt, describe, WALL_RES, ROOF_RES, _internal: { REVN: () => REV, hh, rnd, clamp, sm, nearest, outline, inPoly, segDist, roadIndex, TAU, FH, getR, load, ringPts }, M, T, CH, list, inside, density, place, setRoads, refresh, footprints: () => load(), clearance, nearest, outline, rnd, hh, sm, clamp };
 });

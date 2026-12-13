@@ -167,6 +167,14 @@
   /* ------------------------------------------------------------------ the chunk emitter ------------------------------------------------------------------ */
   function groundSpan(pts){ let lo = 1e9, hi = -1e9, cx = 0, cz = 0; for(const q of pts){ cx += q[0] / pts.length; cz += q[1] / pts.length; } const each = q => { const y = T.height(q[0], q[1]); if(y < lo) lo = y; if(y > hi) hi = y; }; const step = Math.max(1, Math.floor(pts.length / 40)); for(let i = 0; i < pts.length; i += step){ each(pts[i]); each([(pts[i][0] + cx) / 2, (pts[i][1] + cz) / 2]); } each([cx, cz]); return [lo, hi]; }
   const KIT = { shed: Kit.shed, cabin: Kit.cabin, house: Kit.house, farm: Kit.farm, shop: Kit.shop, apt: Kit.apt, block: Kit.block, tower: Kit.tower, podium: Kit.podium, industrial: Kit.industrial, bigbox: Kit.bigbox, hangar: Kit.hangar, terminal: Kit.terminal };
+  /* a paved drive: a ribbon draped on the ground (every corner takes its own terrain height, +7 cm / +16 cm: layered above the ground mesh, below nothing) with mitred bends */
+  function driveMesh(mb, dr, lod, kind){
+    const col = rgb(kind === 'industrial' || kind === 'bigbox' || kind === 'block' || kind === 'tower' || kind === 'podium' || kind === 'terminal' ? '#4b4d52' : kind === 'farm' || kind === 'cabin' ? '#8e8369' : '#a9a69d'), dy = lod === 0 ? 0.07 : 0.16, P = dr.pts, n = P.length; if(n < 2) return;
+    const dir = []; for(let i = 0; i < n - 1; i++){ const dx = P[i + 1][0] - P[i][0], dz = P[i + 1][1] - P[i][1], l = Math.hypot(dx, dz) || 1; dir.push([dx / l, dz / l]); }
+    const nrm = P.map((_, i) => { const a = dir[Math.max(0, i - 1)], b = dir[Math.min(n - 2, i)]; let tx = a[0] + b[0], tz = a[1] + b[1]; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l; const k = Math.min(1.6, 1 / Math.max(0.62, Math.abs(tx * b[0] + tz * b[1]))); return [-tz * k, tx * k]; });
+    const pt = (i, side) => { const x = P[i][0] + nrm[i][0] * side * dr.w / 2, z = P[i][1] + nrm[i][1] * side * dr.w / 2; return [x, T.height(x, z) + dy, z]; };
+    for(let i = 0; i < n - 1; i++) mb.quad(pt(i, -1), pt(i + 1, -1), pt(i + 1, 1), pt(i, 1), [0, 1, 0], col);
+  }
   /* one footprint into a chunk's mesh + colliders; returns false when it is not drawn (hidden by a road now crossing it, under water, on a cliff) */
   function emit(mb, F, lod, cols){
     const pl = WB.place(F); if(pl.hidden) return false; const d = WB.describe(F);
@@ -178,6 +186,7 @@
       for(let z = bb[1]; z < bb[3]; z += 4){ let run = null; for(let x = bb[0]; x <= bb[2] + 4; x += 4){ const on = x <= bb[2] && WB._internal.inPoly(ring, x + 2, z + 2); if(on && !run) run = x; if(!on && run !== null){ cols.push(0, (run + x) / 2, z + 2, (x - run) / 2 + 0.2, 2.2, 1, 0, base + d.h); run = null; } } }
       return true; }
     const w = pl.w, dp = pl.d, yaw = pl.yaw;
+    if(lod <= 1){ const dr = WB.driveway(F); if(dr) driveMesh(mb, dr, lod, d.kind); }          // every building has a drive to the street (re-aimed whenever the roads change)
     if(lod >= 2){ const wall = rgb(d.glassy ? shade(rgb(d.pal.glass), 0.85) : d.pal.wall), roof = rgb(d.glassy ? '#6e6c68' : d.pal.roof); mb.boxR(pl.X, pl.Z, w / 2, dp / 2, yaw, Math.min(base - 1.4, lo - deep), base + d.h, wall, roof); }
     else { const E = new Em(mb, pl.X, pl.Z, yaw, base, lod, d);
       /* foundation: a darker skirt from below the lowest ground up to the floor, so a house on a slope never floats on its downhill side */

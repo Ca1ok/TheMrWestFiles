@@ -262,10 +262,10 @@
       const d = dv, s = d.s, q = d.q, inp = readDrive(dt, busy);
       if(d.car && d.dmg > 0.35){ if(inp.thr > 0 && d.dmg > 0.5) inp.thr *= Math.max(0, 1 - (d.dmg - 0.5) * 2); inp.steer = (inp.steer || 0) + d.pull * (d.dmg - 0.35) * 0.35; }   // a damaged car loses power and pulls to one side
       if(!d.hold && !d.wreck && d.engine !== false){
-        const sets = collSets(), dis = cells.disabled(), world = { ground: T.height, lift: kerbLift, grip: wxGrip(), push: (x, z, y, r) => { const o = Phys.resolve(x, z, y, sets, dis, r); return { x: o.x, z: o.z }; } };
+        const sets = collSets(), dis = cells.disabled(), world = { ground: (x, z) => T.groundRef(x, z, s.y), lift: kerbLift, grip: wxGrip(), push: (x, z, y, r) => { const o = Phys.resolve(x, z, y, sets, dis, r), q = T.railPush(o.x, o.z, y, r); return q || { x: o.x, z: o.z }; } };          // bridges: the deck is the ground up there, the parapet a wall
         const sx0 = s.x, sz0 = s.z;
         if(d.car) Dr.stepCar(s, inp, dt, world); else Dr.stepPlane(s, inp, dt, world);
-        if(T.isWater(s.x, s.z)){                                                              // the sea: a car stops at the waterline; a plane that touches down on it ditches
+        if(T.isWaterAt(s.x, s.z, s.y)){                                                       // the sea: a car stops at the waterline (a bridge deck is not water); a plane that touches down on it ditches
           if(d.car){ s.x = sx0; s.z = sz0; s.u *= -0.15; s.v = 0; s.r = 0; if(t - d.edgeAt > 3000){ d.edgeAt = t; toast('The sea — turn around.'); } }
           else if(s.onGround && !s.crashed) s.crashed = 'You ditched in the sea.'; }
         if(d.car){ s.hit = Math.max(s.hit, s.bump || 0); s.bump = 0; }                      // car-to-car impacts (traffic.js) count like wall hits
@@ -465,7 +465,7 @@
         const ap = c.ap, tp = (q.f || 0) * ap.L.len;
         if(!q.isCar){ c.after = (c.after || 0) + dt; c.settle = (ap.done && Math.abs(c.s.u) < 0.3) ? (c.settle || 0) + dt : 0; if(c.settle > 1.2 || c.after > 45 || d2 > 120 * 120){ q.cs = null; continue; } } else { c.after = 0; c.settle = 0; }   // after the drive: until it stands, then the parked car takes its place
         if(q.isCar && (Math.abs(tp - ap.d) > 90 || ap.lost) && d2 > 55 * 55){ const pose = Tr.seed(ap, q.f || 0); c.s.x = pose.x; c.s.z = pose.z; c.s.yaw = pose.yaw; c.s.u = Math.min(ap.vc, q.sp || 0); c.s.v = 0; c.s.r = 0; ap.lost = false; ap.lostN = 0; }
-        const sx = c.s.x, sz = c.s.z, sets = localSets(c, sx, sz), world = { ground: T.height, lift: kerbLift, grip: wxGrip(), push: (x, z, y, r) => { const o = Phys.resolve(x, z, y, sets, dis, r); return { x: o.x, z: o.z }; } };
+        const sx = c.s.x, sz = c.s.z, sets = localSets(c, sx, sz), world = { ground: (x, z) => T.groundRef(x, z, c.s.y), lift: kerbLift, grip: wxGrip(), push: (x, z, y, r) => { const o = Phys.resolve(x, z, y, sets, dis, r), q = T.railPush(o.x, o.z, y, r); return q || { x: o.x, z: o.z }; } };
         c.s.bump = 0; const inp = Tr.control(ap, c.s, dt, t / 1000, { bodies: sense.concat(act.map(a => a.body)), tp: q.isCar ? tp : null, stopAtEnd: true });
         Dr.stepCar(c.s, inp, dt, world); const d = c.m.drive, body = { s: c.s, hl: d.len / 2, hw: d.wid / 2 }; c.body = body; act.push(c); npcBodies.push(body);
       }
@@ -686,11 +686,11 @@
         if(gl > 0.3 && sp2 > 0.1){ const up = (P.vx * gx + P.vz * gz) / (gl * sp2); if(up > 0){ const k = 1 - 0.55 * Math.min(1, (gl - 0.3) / 0.7) * up; P.vx *= k; P.vz *= k; if(gl > 1.2){ const cut = (P.vx * gx + P.vz * gz) / gl; P.vx -= gx / gl * cut; P.vz -= gz / gl * cut; } } } }
       const jump = (keys.Space || touch.jump) && !busy ? cfg.jump : 0; touch.jump = false;
       const px0 = P.x, pz0 = P.z;
-      const hopping = !!(keys.Space && run && !busy && (ix || iz) && !S.room && !S.cell), wasG = P.grounded, env = { sets: collSets(), disabled: cells.disabled(), ground: S.room ? (() => S.room.gy) : T.height, grav: cfg.grav, jump };
+      const hopping = !!(keys.Space && run && !busy && (ix || iz) && !S.room && !S.cell), wasG = P.grounded, env = { sets: collSets(), disabled: cells.disabled(), ground: S.room ? (() => S.room.gy) : ((x, z) => T.groundRef(x, z, P.y, true)), rail: S.room ? null : ((x, z, y) => T.railPush(x, z, y, 0.4)), grav: cfg.grav, jump };          // on foot: bridge decks are solid with a parapet, shallow rivers can be waded
       let landed = false; { const n = Math.min(80, Math.max(1, Math.ceil(Math.hypot(P.vx, P.vz) * dt / 0.35))); let g = wasG; for(let k = 0; k < n; k++){ Phys.step(P, dt / n, env); if(P.grounded && !g) landed = true; g = P.grounded; } }      // sub-steps: at bunny-hop speeds one frame can span metres, so walls are still hit instead of tunnelled through
       if(landed && hopping){ bh = Math.min(cfg.bhMax || 2000, bh + (cfg.bhGain || 0.9)); bhHops++; } else if(P.grounded && !hopping){ bh = 0; bhHops = 0; }
-      if(!S.room && T.isWater(P.x, P.z)){ bh = 0; bhHops = 0; }
-      if(!S.room){ if(T.isWater(P.x, P.z)){ if(!T.isWater(px0, pz0)){ P.x = px0; P.z = pz0; } else { /* teleported / spawned into the sea: walk to the nearest shore */ for(let r = 6; r < 400; r += 6){ let hit = false; for(let a = 0; a < 24 && !hit; a++){ const x = P.x + Math.cos(a / 24 * TAU) * r, z = P.z + Math.sin(a / 24 * TAU) * r; if(!T.isWater(x, z)){ P.x = x; P.z = z; hit = true; } } if(hit) break; } } P.vx = P.vz = 0; } }
+      if(!S.room && T.isWaterAt(P.x, P.z, P.y, true)){ bh = 0; bhHops = 0; }
+      if(!S.room){ if(T.isWaterAt(P.x, P.z, P.y, true)){ if(!T.isWaterAt(px0, pz0, P.y, true)){ P.x = px0; P.z = pz0; } else { /* teleported / spawned into the sea: walk to the nearest shore */ for(let r = 6; r < 400; r += 6){ let hit = false; for(let a = 0; a < 24 && !hit; a++){ const x = P.x + Math.cos(a / 24 * TAU) * r, z = P.z + Math.sin(a / 24 * TAU) * r; if(!T.isWaterAt(x, z, 1e3, true)){ P.x = x; P.z = z; hit = true; } } if(hit) break; } } P.vx = P.vz = 0; } }
       if(S.room && !S.busy){ const r = S.room.door; if((P.x - r.x) * r.nx + (P.z - r.z) * r.nz > -1.5) exitRoom(); }
       const dy = P.y - P.cy; P.cy = Math.abs(dy) > 1.2 ? P.y : P.cy + dy * Math.min(1, dt * 16);   // stairs and kerbs glide instead of snapping
       const spd = Math.hypot(P.vx, P.vz); P.mv = clamp(spd / cfg.run, 0, 1.2); P.bob += dt * spd * 1.9; cellsUpdate(); findInteractionThrottled(t);

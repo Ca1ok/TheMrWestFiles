@@ -361,7 +361,7 @@
       return false;
     }
     const SIREN = [[255, 40, 40], [40, 90, 255]];
-    function copWorld(sets){ const dis = ctx.disabled(); return { ground: T.height, lift: ctx.lift, grip: ctx.grip ? ctx.grip() : 1, push: (x, z, y, r) => { const o = ctx.resolve(x, z, y, sets, dis, r); return { x: o.x, z: o.z }; } }; }
+    function copWorld(sets){ const dis = ctx.disabled(); const w = { cy: 0, ground: (x, z) => T.groundRef ? T.groundRef(x, z, w.cy) : T.height(x, z), lift: ctx.lift, grip: ctx.grip ? ctx.grip() : 1, push: (x, z, y, r) => { const o = ctx.resolve(x, z, y, sets, dis, r); return { x: o.x, z: o.z }; } }; return w; }
     let copColsArr = null; const lastSeen = { x: 0, z: 0, t: 0 };
     /* a spot 40-120 m from where you were last seen, on open ground — cops fan out and sweep the neighbourhood instead of freezing */
     function searchPoint(c){
@@ -394,7 +394,7 @@
         }
         const inp = stars > 0 ? copInputs(c, tx, tz, copTop(stars) * (c.los ? 1 : 0.62), dt, c.los ? spd : 0, sets ? blocked : null) : { thr: 0.5, steer: Math.sin(t / 900 + i), brake: 0, hand: 0 };
         // the player's own car is solid for cops (a moving circle set); on foot you are simply a target
-        c.inp = inp; Dr.stepCar(s, inp, dt, world);
+        c.inp = inp; if(world) world.cy = s.y; Dr.stepCar(s, inp, dt, world);
         if(s.hit > 6) c.q.dent = 1; c.q.x = s.x; c.q.z = s.z; c.q.yaw = s.yaw; c.q.y = s.y + 0.1; c.q.pitch = s.pitch; c.q.roll = s.roll;
         const q = c.q, col = SIREN[(flash + i) % 2]; q.acc = col[0] * 65536 + col[1] * 256 + col[2]; q.rgb = [30, 40, 78];
         const d = Math.hypot(s.x - px, s.z - pz), eff = c.los && Math.abs(s.u) < 5 ? d - 12 : d; if(eff < nearest) nearest = eff; if(d < 85) seen = true;

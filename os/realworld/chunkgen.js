@@ -187,7 +187,7 @@
 
   /* BETA MAP roads (roads.js): continuous pavement that follows the terrain, with the width measured on the reference map. Lanes follow from the width (1+1 ... 4+4), a concrete median on the widest highways,
      lane lines, shoulders, bridges over water / valleys / lesser roads. Each ~8 m segment belongs to the chunk holding its middle; cross-sections are computed per sample, so neighbouring segments (and chunks) meet exactly. */
-  const R_ASPH = '#3b3d41', R_PATH = '#8d7f66', R_SHLD = '#6c6c68', R_WHT = '#e9e9e3', R_YEL = '#e3b524', R_CONC = '#aaa9a3', R_RAIL = '#c8c6be', R_UNDER = '#6a6965', R_GRAV = '#7a705f', clamp01 = v => Math.max(0, Math.min(1, v)), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), RDY = [0.03, 0.16, 1.0, 2.3, 2.6];
+  const R_ASPH = '#3b3d41', R_PATH = '#8d7f66', R_SHLD = '#6c6c68', R_WHT = '#e9e9e3', R_YEL = '#e3b524', R_CONC = '#aaa9a3', R_RAIL = '#c8c6be', R_UNDER = '#6a6965', R_GRAV = '#7a705f', clamp01 = v => Math.max(0, Math.min(1, v)), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), RDY = [0.03, 0.06, 0.1, 0.14, 0.16];          // the ribbon hugs the ground mesh at EVERY level of detail (it used to be lifted 1-2.6 m far away: roads hovered)
   function betaRoads(mb, x0, z0, lod){
     const R = T.roadsMod && T.roadsMod(); if(!R) return; const inC = (x, z) => x >= x0 && x < x0 + CH && z >= z0 && z < z0 + CH, GR = GRID0;
     /* the ground mesh exactly as terrain() built it (two triangles per cell, diagonal b-c) */
@@ -210,12 +210,15 @@
         const tx = sv.map(q => tanAt(e.TX, q)), tz = sv.map(q => tanAt(e.TZ, q)), tl = [0, 1].map(k => Math.hypot(tx[k], tz[k]) || 1), nx = [-tz[0] / tl[0], -tz[1] / tl[1]], nz = [tx[0] / tl[0], tx[1] / tl[1]], Wk = sv.map(q => at(e.W, q)), hwk = [Wk[0] / 2, Wk[1] / 2];
         const mdk = e.barrier ? [e.med * clamp01((Wk[0] - 15) / 6), e.med * clamp01((Wk[1] - 15) / 6)] : [0, 0], lwk = [0, 1].map(k => Math.max(2.4, (Wk[k] - 2 * sh - mdk[k]) / (2 * nL))), px = sv.map(q => herm(e.X, e.TX, q)), pz = sv.map(q => herm(e.Z, e.TZ, q)), py = sv.map(q => at(e.H, q));
         /* offset functions: a strip is given as (k) => offset at the start (k=0) / end (k=1) of the piece */
-        const P = (k, off, up) => { const ox = px[k] + nx[k] * off, oz = pz[k] + nz[k] * off; let y = py[k] + dy; if(!bridge && lod <= 1){ const my = meshY(ox, oz) + 0.025 * (lod + 1); if(my > y) y = my; } return [ox, y + (up || 0), oz]; };
+        const P = (k, off, up) => { const ox = px[k] + nx[k] * off, oz = pz[k] + nz[k] * off; let y = py[k] + dy; if(!bridge){ const my = meshY(ox, oz) + 0.025 * (lod + 1); if(my > y) y = my; } return [ox, y + (up || 0), oz]; };
         const O = (f, k) => typeof f === 'function' ? f(k) : f;
         const strip = (fa, fb, col, up) => mb.quad(P(0, O(fa, 0), up), P(1, O(fa, 1), up), P(1, O(fb, 1), up), P(0, O(fb, 0), up), [0, 1, 0], col);
         const wall = (fo, up0, up1, side, col) => mb.quad(P(0, O(fo, 0), up0), P(1, O(fo, 1), up0), P(1, O(fo, 1), up1), P(0, O(fo, 0), up1), [nx[0] * side, 0, nz[0] * side], col);
         const HW = k => hwk[k], NHW = k => -hwk[k];
-        if(lod >= 2){ strip(NHW, HW, surf); if(bridge && lod === 2){ wall(NHW, 0, -1.4, -1, R_CONC); wall(HW, 0, -1.4, 1, R_CONC); } return; }
+        /* an embankment skirt down to the ground mesh on both sides (>= 0.45 m, deeper where the road is on a fill): no daylight under a ribbon, whatever the level of detail */
+        const skirt = side => { const o = k => side * hwk[k], A0 = P(0, o(0), 0), A1 = P(1, o(1), 0), d0 = Math.max(0.45, A0[1] - meshY(A0[0], A0[2]) + 0.3), d1 = Math.max(0.45, A1[1] - meshY(A1[0], A1[2]) + 0.3), dd = Math.min(7, Math.max(d0, d1));
+          mb.quad(A0, A1, [A1[0], A1[1] - Math.min(7, d1), A1[2]], [A0[0], A0[1] - Math.min(7, d0), A0[2]], [nx[0] * side, 0, nz[0] * side], R_GRAV); };
+        if(lod >= 2){ strip(NHW, HW, surf); if(bridge){ wall(NHW, 0, -1.4, -1, R_CONC); wall(HW, 0, -1.4, 1, R_CONC); if(sa === i && lod <= 3) pier(i); } else if(!e.rwy){ skirt(-1); skirt(1); } return; }
         if(e.rwy){ const hw = e.hw; strip(-hw, hw, '#2e3034'); strip(-hw + 1.2, -hw + 1.6, R_WHT, 0.02); strip(hw - 1.6, hw - 1.2, R_WHT, 0.02); if(i % 6 < 3) strip(-0.5, 0.5, R_WHT, 0.02); if(i < 2 || i >= e.n - 3){ for(let q = -4; q <= 4; q++) if(q) strip(q * (hw / 5.5) - 0.7, q * (hw / 5.5) + 0.7, R_WHT, 0.02); } return; }
         if(e.path){ strip(NHW, HW, surf); }
         else {
@@ -226,10 +229,20 @@
           strip(k => NEG(k) + 0.12, k => NEG(k) + 0.3, R_WHT, 0.02); strip(k => EG(k) - 0.3, k => EG(k) - 0.12, R_WHT, 0.02);
           if(i % 3 !== 2) for(let j = 1; j < nL; j++){ const o = k => MD(k) + j * lwk[k]; strip(k => o(k) - 0.1, k => o(k) + 0.1, R_WHT, 0.02); strip(k => -o(k) - 0.1, k => -o(k) + 0.1, R_WHT, 0.02); }          // dashed lane lines (lanes widen / narrow smoothly with the road)
         }
-        if(!bridge && lod <= 1){ wall(NHW, 0, -0.45, -1, R_GRAV); wall(HW, 0, -0.45, 1, R_GRAV); }          // an edge skirt: no daylight between the ribbon and the verge
+        if(!bridge){ skirt(-1); skirt(1); }          // an edge skirt: no daylight between the ribbon and the verge
         if(bridge){ wall(NHW, 0, -1.4, -1, R_CONC); wall(HW, 0, -1.4, 1, R_CONC); mb.quad(P(0, -hwk[0], -1.4), P(0, hwk[0], -1.4), P(1, hwk[1], -1.4), P(1, -hwk[1], -1.4), [0, -1, 0], R_UNDER);
           const rl = k => hwk[k] - 0.05, rl2 = k => hwk[k] - 0.2; wall(rl, 0, 0.95, 1, R_RAIL); wall(rl2, 0, 0.95, -1, R_RAIL); strip(rl2, rl, R_RAIL, 0.95); wall(k => -rl(k), 0, 0.95, -1, R_RAIL); wall(k => -rl2(k), 0, 0.95, 1, R_RAIL); strip(k => -rl(k), k => -rl2(k), R_RAIL, 0.95);
-          if(lod === 0 && i % 4 === 0 && sa === i){ const qx = e.X[i], qz = e.Z[i], base = T.height(qx, qz) - 0.6, r = 0.6 + 0.045 * e.W[i]; if(e.H[i] - base > 2.5) mb.cyl(qx, qz, base, e.H[i] - 1.4, r, 8, R_CONC); } }
+          if(sa === i) pier(i); }
+      }
+      /* the bridge's supports: a cross-beam under the deck every ~24 m with 1-3 round columns down to the river / valley bed (not just a single stub), concrete abutments where it meets the road, parapet posts */
+      function pier(i){
+        const first = !(i > 0 && e.BR[i - 1]), last = !(e.BR[i + 2] || i + 2 >= e.n), qx = e.X[i], qz = e.Z[i], W = e.W[i], tx0 = e.TX[i], tz0 = e.TZ[i], ax = -tz0, az = tx0, under = e.H[i] - 1.4, yaw = Math.atan2(az, ax), base = T.land(qx, qz) - 0.6;
+        if(lod <= 1 && i % 2 === 0) for(const sd of [-1, 1]){ const o = sd * (W / 2 - 0.12); mb.boxAA(qx + ax * o - 0.07, e.H[i], qz + az * o - 0.07, qx + ax * o + 0.07, e.H[i] + 0.95, qz + az * o + 0.07, R_RAIL, R_RAIL); }          // parapet posts
+        if(lod > 2) return;
+        if(under - base > 1.0 && (i % 3 === 0 || first || last)){
+          mb.boxR(qx, qz, W / 2 - 0.25, 0.7, yaw, under - 1.15, under, R_CONC, R_CONC);                                                                             // the cross-beam
+          const cols = W < 9 ? [0] : W < 18 ? [-W / 4, W / 4] : [-W / 3, 0, W / 3], r = clamp(0.5 + 0.03 * W, 0.55, 1.35); for(const o of cols) mb.cyl(qx + ax * o, qz + az * o, base, under - 1.1, r, lod === 0 ? 12 : 8, R_CONC, R_CONC); }
+        if((first || last) && lod <= 1){ const sg = first ? -1 : 1, g = T.land(qx + tx0 * sg * 2, qz + tz0 * sg * 2); if(e.H[i] - g > 0.8) mb.boxR(qx + tx0 * sg * 1.2, qz + tz0 * sg * 1.2, W / 2 + 0.6, 1.3, yaw, Math.min(g, T.land(qx, qz)) - 0.5, e.H[i] - 0.2, R_CONC, R_CONC); }          // abutment
       }
     });
     /* ---- junctions: one rounded asphalt polygon per intersection, stop lines and zebra crossings on the arms ---- */
