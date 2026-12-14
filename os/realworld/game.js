@@ -4,6 +4,7 @@
  * RealWorld.start(K) is called once by boot.js the first time the player steps outside; it returns the public API (enter / exit / phone / travel …). */
 (function(root){
   const RW = root.RealWorld, Phys = RW.Phys, G = root.WorldGen, BG = root.BuildGen, T = root.RWTerrain, M = root.RWMesh, L = root.RWLayout;
+  const WADE0 = 1.35;
   const cfg = RW.config = Object.assign({ radius: 28, perfRadius: 10, startRadius: 12, perfStart: 5, fov: 72, walk: 4.4, run: 8.4, jump: 5.6, grav: 17, eye: 1.55, pr: 0.36, sens: 0.0022, far: 4400, npcRange: 230, carRange: 480, minScale: 0.55 }, RW.config || {});
   /* landmark id (WorldGen.POIS) → the interior to build when you walk in. Add a line + RealWorld.Interiors.register('<kind>', …) for a new public building. */
   const BUILDINGS = RW.buildings = { bank: { kind: 'bank', name: 'Bank' }, exchange: { kind: 'exchange', name: 'Stock Exchange' }, shop: { kind: 'shop', name: 'WestShop' }, arcade: { kind: 'arcade', name: 'Arcade' }, agency: { kind: 'agency', name: 'Estate Agency' }, hall: { kind: 'hall', name: 'Council Hall' },
@@ -595,9 +596,20 @@
       if(txt !== cLblTxt){ cLblTxt = txt; const pt = txt.split('|'); cLbl.innerHTML = '<span class="d">' + esc(pt[0]) + '</span>' + (pt[1] ? '<span class="t" style="color:' + pt[2] + '">' + esc(pt[1]) + '</span>' : ''); }
     }
     const mm = $('#rwMap').getContext('2d'); let mmAt = 0;
+    /* the minimap's ground: 64 m colour tiles (minimap.js: sea depth, sand, grass, hills, city ground, roads, bridges, roofs) cached as small canvases, a few built per call, drawn under the rotating view */
+    const mmTiles = new Map();
+    function mmTerrain(){
+      const M = RW.MiniMap, SP = M.SPAN, r = 150, tx0 = Math.floor((P.x - r) / SP), tx1 = Math.floor((P.x + r) / SP), tz0 = Math.floor((P.z - r) / SP), tz1 = Math.floor((P.z + r) / SP), want = []; mm.imageSmoothingEnabled = true;
+      for(let a = tx0; a <= tx1; a++) for(let b = tz0; b <= tz1; b++) want.push([a, b, Math.hypot((a + 0.5) * SP - P.x, (b + 0.5) * SP - P.z)]); want.sort((u, v) => u[2] - v[2]); let built = 0; const now = performance.now();
+      mm.globalAlpha = 0.96; for(const [a, b] of want){ const k = a + ',' + b; let e = mmTiles.get(k);
+        if(!e){ if(built >= 3) continue; built++; const cv2 = document.createElement('canvas'); cv2.width = cv2.height = M.N; const x = cv2.getContext('2d'), id = x.createImageData(M.N, M.N); try{ id.data.set(M.tile(a, b)); }catch(err){ id.data.fill(40); } x.putImageData(id, 0, 0); e = { cv: cv2 }; mmTiles.set(k, e); }
+        e.t = now; mm.drawImage(e.cv, a * SP - P.x - 0.3, b * SP - P.z - 0.3, SP + 0.6, SP + 0.6); }
+      mm.globalAlpha = 1; if(mmTiles.size > 150){ const old = [...mmTiles.entries()].sort((u, v) => u[1].t - v[1].t).slice(0, 40); old.forEach(([k]) => mmTiles.delete(k)); }
+    }
     function minimap(t){
       if(t - mmAt < 160) return; mmAt = t; const W = 168, c = mm; c.clearRect(0, 0, W, W); c.save(); c.beginPath(); c.arc(84, 84, 82, 0, TAU); c.clip(); c.fillStyle = 'rgba(20,24,20,.72)'; c.fillRect(0, 0, W, W); const sc = 0.62; c.translate(84, 84); c.rotate(-P.yaw); c.scale(sc, sc);
-      if(S.mode === 'world' && st){ c.fillStyle = 'rgba(190,190,200,.55)'; st.nearCols(P.x, P.z, cols => { for(let i = 0; i < cols.length; i += 8){ if(cols[i] === 1) continue; const dx = cols[i + 1] - P.x, dz = cols[i + 2] - P.z; if(dx * dx + dz * dz > 14000) continue; c.save(); c.translate(dx, dz); c.rotate(Math.atan2(cols[i + 6], cols[i + 5])); c.fillRect(-cols[i + 3], -cols[i + 4], cols[i + 3] * 2, cols[i + 4] * 2); c.restore(); } });
+      if(S.mode === 'world' && RW.MiniMap){ mmTerrain(); }
+      if(S.mode === 'world' && st){ c.fillStyle = window.RW_BETA ? 'rgba(190,190,200,.0)' : 'rgba(190,190,200,.55)'; st.nearCols(P.x, P.z, cols => { for(let i = 0; i < cols.length; i += 8){ if(cols[i] === 1) continue; const dx = cols[i + 1] - P.x, dz = cols[i + 2] - P.z; if(dx * dx + dz * dz > 14000) continue; c.save(); c.translate(dx, dz); c.rotate(Math.atan2(cols[i + 6], cols[i + 5])); c.fillRect(-cols[i + 3], -cols[i + 4], cols[i + 3] * 2, cols[i + 4] * 2); c.restore(); } });
         Object.keys(BUILDINGS).forEach(id => { const p = L.poi(id); if(!p) return; const dx = p.x - P.x, dz = p.z - P.z; if(dx * dx + dz * dz < 20000){ c.fillStyle = '#ffd24a'; c.beginPath(); c.arc(dx, dz, 5, 0, TAU); c.fill(); } });
         { const jt = jobs.target(); if(jt){ const dx = jt.x - P.x, dz = jt.z - P.z, d = Math.hypot(dx, dz), k = d > 100 ? 100 / d : 1; c.fillStyle = '#ffd24a'; c.beginPath(); c.arc(dx * k, dz * k, 6, 0, TAU); c.fill(); } }
         c.fillStyle = '#ff9a4a'; for(const q of botList){ if(!q.vis) continue; const dx = q.x - P.x, dz = q.z - P.z; if(dx * dx + dz * dz < 14000){ c.beginPath(); c.arc(dx, dz, 2.6, 0, TAU); c.fill(); } } c.fillStyle = '#5aa0ff'; if(net) net.others.forEach(o => { const dx = o.x - P.x, dz = o.z - P.z; if(!o.inside && dx * dx + dz * dz < 17000){ if(o.v){ c.save(); c.translate(dx, dz); c.rotate(o.yaw); c.fillRect(-2.6, -4.6, 5.2, 9.2); c.restore(); } else { c.beginPath(); c.arc(dx, dz, 3.4, 0, TAU); c.fill(); } } }); }
@@ -608,7 +620,8 @@
     function setPrompt(txt, sub){ const e = $('#rwPrompt'); if(!txt){ e.classList.remove('show'); return; } e.innerHTML = (touch.on ? '' : '<kbd>E</kbd>') + '<span>' + esc(txt) + '</span>' + (sub ? '<small>' + esc(sub) + '</small>' : ''); e.classList.add('show'); }
     let hudT = 0, hudLoc = '', lastTip = '';
     function hud(t){
-      if(t - hudT < 250) return; hudT = t; const loc = districtName(); if(loc !== hudLoc){ hudLoc = loc; const e = $('#rwLoc'); e.textContent = loc; e.classList.add('show'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('show'), 3200); }
+      if(t - hudT < 250) return; hudT = t; if(window.RW_BETA && S.mode === 'world'){ try{ localStorage.setItem('rwWhere', JSON.stringify({ x: Math.round(P.x * 10) / 10, z: Math.round(P.z * 10) / 10, yaw: dv ? (dv.s ? dv.s.yaw : P.yaw) : P.yaw, t: Date.now() })); }catch(e){} }          // WestMap draws you here (same world coordinates)
+      const loc = districtName(); if(loc !== hudLoc){ hudLoc = loc; const e = $('#rwLoc'); e.textContent = loc; e.classList.add('show'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('show'), 3200); }
       $('#rwPause').classList.toggle('show', S.running && !dv && !S.phone && !uiOpen() && !locked() && !touch.on && !S.loading); $('#rwClock').textContent = clockText() + (wx && wx.name !== 'Clear' ? ' · ' + wx.name : ''); try{ $('#rwCash').textContent = '$' + (OS.cash() || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }catch(e){}
       const tipEl = $('#rwTip'), tip = lookNpc && S.mode === 'world' ? (G.bot(lookNpc.n).name + ' · ' + lookNpc.b.job + (lookNpc.why ? ' — ' + (G.WHY[lookNpc.why] || '') : '')) : ''; if(tip !== lastTip){ lastTip = tip; tipEl.textContent = tip; tipEl.classList.toggle('show', !!tip); }
     }
@@ -679,7 +692,7 @@
       if(dv){ driveUpdate(dt, t, busy); return; }
       if(!busy){ ix = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0); iz = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0); run = !!(keys.ShiftLeft || keys.ShiftRight) || touch.run; if(touch.on){ ix += touch.mx; iz += touch.mz; } const l = Math.hypot(ix, iz); if(l > 1){ ix /= l; iz /= l; } if(keys.ArrowLeft && keys.ShiftLeft){ } }
       if(!busy && (keys.ArrowLeft || keys.ArrowRight) && false) P.yaw += 0;
-      const sp = (run ? cfg.run + bh : cfg.walk) * (S.cell ? 0.8 : 1), fx = Math.sin(P.yaw), fz = -Math.cos(P.yaw), rx = Math.cos(P.yaw), rz = Math.sin(P.yaw), tvx = (rx * ix - fx * iz) * sp, tvz = (rz * ix - fz * iz) * sp, a = Math.min(1, dt * (Math.hypot(tvx, tvz) > 0.1 ? 11 : 9));
+      const wet = !S.room && T.isWater(P.x, P.z) && !T.deckOf(P.x, P.z, P.y), sp = (run ? cfg.run + bh : cfg.walk) * (S.cell ? 0.8 : 1) * (wet ? (T.land(P.x, P.z) > -WADE0 ? 0.7 : 0.5) : 1), fx = Math.sin(P.yaw), fz = -Math.cos(P.yaw), rx = Math.cos(P.yaw), rz = Math.sin(P.yaw), tvx = (rx * ix - fx * iz) * sp, tvz = (rz * ix - fz * iz) * sp, a = Math.min(1, dt * (Math.hypot(tvx, tvz) > 0.1 ? 11 : 9));
       P.vx += (tvx - P.vx) * a; P.vz += (tvz - P.vz) * a;
       if(!S.room && !S.cell){                                                                  // hills: climbing slows you down, and sheer faces (slope > ~50°) cannot be climbed at all
         const gx = (T.height(P.x + 1.2, P.z) - T.height(P.x - 1.2, P.z)) / 2.4, gz = (T.height(P.x, P.z + 1.2) - T.height(P.x, P.z - 1.2)) / 2.4, gl = Math.hypot(gx, gz), sp2 = Math.hypot(P.vx, P.vz);
@@ -715,7 +728,8 @@
       const o = Q.o; let want = o.shadows ? 2 : o.refl ? 1 : 0, got = want;
       try{ got = gfx.setQuality(want, { size: o.shadowSize }); }catch(e){ if(K.diag) K.diag.error('realworld.quality', e); }
       Q.shadowFail = want >= 2 && got < 2; if(Q.shadowFail){ Q.o = o = Object.assign({}, o, { shadows: 0 }); if(Q.p === 'auto') Q.ceil = Math.min(Q.ceil, 2); }
-      cfg.fov = o.fov; cfg.npcRange = o.npc; cfg.carRange = o.car;
+      cfg.fov = o.fov; cfg.npcRange = o.npc; cfg.carRange = o.car; cfg.far = Math.max(4400, (o.sky || 4.4) * 1000);          // camera far plane + how far the skyline / far land is drawn
+      if(st){ if(!st.lodBase) st.lodBase = st.LOD_AT.slice(); st.LOD_AT = st.lodBase.map(v => v * (o.lod || 1)); }          // detail distance: the LOD ring radii scale together
       if(st){ st.maxRadius = Q.p === 'auto' && perfLow() ? Math.min(o.view, cfg.perfRadius) : o.view; if(st.radius > st.maxRadius || !o.adaptive) st.radius = st.maxRadius; }
       if(!o.adaptive) S.scale = 1;
       if(why) toast('Graphics: ' + gfxLabel() + (Q.p === 'auto' ? ' (' + QN[Q.level] + ')' : '') + (why === true ? '' : ' — ' + why)); return got;

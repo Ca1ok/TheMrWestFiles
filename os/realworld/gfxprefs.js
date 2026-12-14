@@ -4,10 +4,10 @@
  * EXTEND: add a field to FIELDS + a value in every PRESETS entry, then read it in game.js applyGfx(). */
 (function(root){
   const PRESETS = {
-    low:    { shadows: 0, shadowSize: 1024, refl: 0, dpr: 1,    view: 14, props: 380, npc: 170, car: 360, fov: 72, adaptive: 1, aa: 1 },
-    medium: { shadows: 0, shadowSize: 1024, refl: 1, dpr: 1.5,  view: 21, props: 570, npc: 230, car: 480, fov: 72, adaptive: 1, aa: 1 },
-    high:   { shadows: 0, shadowSize: 2048, refl: 1, dpr: 2,    view: 28, props: 700, npc: 280, car: 600, fov: 72, adaptive: 1, aa: 1 },
-    ultra:  { shadows: 1, shadowSize: 2048, refl: 1, dpr: 2,    view: 32, props: 820, npc: 320, car: 700, fov: 72, adaptive: 1, aa: 1 }
+    low:    { shadows: 0, shadowSize: 1024, refl: 0, dpr: 1,    view: 14, lod: 0.8, sky: 6, props: 380, npc: 170, car: 360, fov: 72, adaptive: 1, aa: 1 },
+    medium: { shadows: 0, shadowSize: 1024, refl: 1, dpr: 1.5,  view: 21, lod: 1, sky: 10, props: 570, npc: 230, car: 480, fov: 72, adaptive: 1, aa: 1 },
+    high:   { shadows: 0, shadowSize: 2048, refl: 1, dpr: 2,    view: 28, lod: 1.4, sky: 18, props: 700, npc: 280, car: 600, fov: 72, adaptive: 1, aa: 1 },
+    ultra:  { shadows: 1, shadowSize: 2048, refl: 1, dpr: 2,    view: 32, lod: 1.8, sky: 30, props: 820, npc: 320, car: 700, fov: 72, adaptive: 1, aa: 1 }
   };
   const TIERS = ['low', 'medium', 'high', 'ultra'], ORDER = ['auto', 'low', 'medium', 'high', 'ultra', 'custom'];
   const LABEL = { auto: 'Auto', low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra', custom: 'Custom' };
@@ -19,7 +19,9 @@
     { group: 'Light', k: 'shadows', label: 'Sun shadows', sub: 'Real shadows from the sun (daytime, outdoors). Heavy.', type: 'bool' },
     { group: 'Light', k: 'shadowSize', label: 'Shadow sharpness', sub: 'Only used when sun shadows are on.', type: 'select', opts: [[1024, 'Soft'], [2048, 'Sharp'], [4096, 'Very sharp']] },
     { group: 'Light', k: 'refl', label: 'Reflections & gloss', sub: 'Shiny paint, wet-look sea and sky glints.', type: 'bool' },
-    { group: 'Distance', k: 'view', label: 'World view distance', sub: 'How far the land is drawn (far land is simplified automatically).', type: 'range', min: 4, max: 32, step: 1, fmt: v => (v * 0.128).toFixed(1) + ' km' },
+    { group: 'Distance', k: 'view', label: 'World view distance', sub: 'How far the land is built in 3-D (far land is simplified automatically). Above 4 km it needs a strong device; Auto-smooth lowers it if the frame rate drops.', type: 'range', min: 4, max: 64, step: 2, fmt: v => (v * 0.128).toFixed(1) + ' km' },
+    { group: 'Distance', k: 'lod', label: 'Detail distance (LOD)', sub: 'How far full-detail buildings, windows and roads reach before they are simplified. Higher = sharper in the distance, heavier.', type: 'range', min: 0.5, max: 3, step: 0.1, fmt: v => '×' + v.toFixed(1) },
+    { group: 'Distance', k: 'sky', label: 'Horizon & skyline distance', sub: 'How far the island, its roads and every building (as a simple block) are drawn beyond the built-up view — the skyline across the whole map.', type: 'range', min: 4, max: 40, step: 1, fmt: v => v + ' km' },
     { group: 'Distance', k: 'props', label: 'Trees & street furniture', sub: 'How far trees, lamps and benches are drawn.', type: 'range', min: 150, max: 1000, step: 50, fmt: v => v + ' m' },
     { group: 'Distance', k: 'npc', label: 'People distance', sub: 'How far away people are drawn.', type: 'range', min: 60, max: 400, step: 10, fmt: v => v + ' m' },
     { group: 'Distance', k: 'car', label: 'Traffic distance', sub: 'How far away cars are drawn.', type: 'range', min: 120, max: 800, step: 20, fmt: v => v + ' m' },
