@@ -24,13 +24,21 @@
     return { x: e.X[i] + (e.X[j] - e.X[i]) * t, z: e.Z[i] + (e.Z[j] - e.Z[i]) * t, h: e.H[i] + (e.H[j] - e.H[i]) * t, tx: tx / tl, tz: tz / tl, hw: (e.W[i] + (e.W[j] - e.W[i]) * t) / 2, pad: e.PAD[i] | e.PAD[j], br: e.BR[i] | e.BR[j] }; }
   const turnAt = (e, s) => { const a = Math.max(0, Math.floor(s) - 1), b = Math.min(e.n - 1, Math.floor(s) + 2); return Math.abs(wrap(Math.atan2(e.TZ[b], e.TX[b]) - Math.atan2(e.TZ[a], e.TX[a]))) / Math.max(1, b - a); };   // radians per sample
 
-  /* ---------------------------------------------------------------- junction hop: at the end of an edge pick the next one ---------------------------------------------------------------- */
-  function hop(Rr, e, dirSign, wantCls, straightBias){
-    const nid = e.nodes && e.nodes.length ? e.nodes[dirSign > 0 ? e.nodes.length - 1 : 0] : null; const nd = nid !== null && nid !== undefined ? Rr.NODES[nid] : null; if(!nd) return null;
-    const fx = dirSign > 0 ? e.TX[e.n - 1] : -e.TX[0], fz = dirSign > 0 ? e.TZ[e.n - 1] : -e.TZ[0]; const opts = [];
-    for(const m of nd.mem){ const ne = Rr.EDGES[m.e]; if(!ne || ne === e || ne.rwy || ne.n < 3) continue; if(wantCls && ne.cls < wantCls[0]) continue; if(wantCls && ne.cls > wantCls[1]) continue; const d = m.s <= 0 ? 1 : -1, tx = d > 0 ? ne.TX[0] : -ne.TX[ne.n - 1], tz = d > 0 ? ne.TZ[0] : -ne.TZ[ne.n - 1], dot = tx * fx + tz * fz; opts.push({ e: ne, s: m.s <= 0 ? 0 : ne.n - 1, d, w: Math.max(0.05, 0.35 + dot * straightBias + 0.3) }); }
-    if(!opts.length) return null; let tot = 0; opts.forEach(o => { tot += o.w; }); let r = rand() * tot; for(const o of opts){ r -= o.w; if(r <= 0) return o; } return opts[0];
-  }
+  /* ---------------------------------------------------------------- road topology: which node sits at an edge end, which side streets join mid-edge ---------------------------------------------------------------- */
+  let ENDN = null, MIDS = null, TOPO_E = null;
+  function topo(Rr){ if(TOPO_E === Rr.EDGES) return; TOPO_E = Rr.EDGES; ENDN = new Map(); MIDS = new Map();
+    Rr.NODES.forEach(nd => { if(nd.mem.length < 2) return; nd.mem.forEach(m => { const e = Rr.EDGES[m.e]; if(!e) return; if(m.s <= 0.6) ENDN.set(e.id * 2, nd); else if(m.s >= e.n - 1.6) ENDN.set(e.id * 2 + 1, nd); else { let l = MIDS.get(e.id); if(!l) MIDS.set(e.id, l = []); l.push({ s: m.s, nd }); } }); });
+    MIDS.forEach(l => l.sort((a, b) => a.s - b.s)); }
+  const nodeAtEnd = (Rr, e, dirSign) => { topo(Rr); return ENDN.get(e.id * 2 + (dirSign > 0 ? 1 : 0)) || null; };
+  /* the ways on from a node, as { e, s, d (+1 / -1 along that edge), fx, fz (exit heading), turn (+ = right, - = left, from a heading), w } — never back onto the edge we came from */
+  function exits(Rr, nd, from, fx, fz, wantCls, straightBias){
+    const opts = []; for(const m of nd.mem){ const ne = Rr.EDGES[m.e]; if(!ne || ne === from || ne.rwy || ne.n < 3) continue; if(wantCls && (ne.cls < wantCls[0] || ne.cls > wantCls[1])) continue;
+      const mid = m.s > 0.6 && m.s < ne.n - 1.6, dirs = mid ? [1, -1] : [m.s <= 0.6 ? 1 : -1];
+      for(const d of dirs){ const i = clamp(Math.round(m.s), 0, ne.n - 1), tx = ne.TX[i] * d, tz = ne.TZ[i] * d, dot = tx * fx + tz * fz, cross = fx * tz - fz * tx; opts.push({ e: ne, s: m.s <= 0.6 ? 0 : m.s >= ne.n - 1.6 ? ne.n - 1 : m.s, d, fx: tx, fz: tz, turn: cross, w: Math.max(0.05, 0.35 + dot * straightBias + 0.3) }); } }
+    return opts; }
+  function pickExit(opts){ if(!opts.length) return null; let tot = 0; opts.forEach(o => { tot += o.w; }); let r = rand() * tot; for(const o of opts){ r -= o.w; if(r <= 0) return o; } return opts[0]; }
+  /* a car's lane for a turn: right-hand traffic — lane 0 is next to the centre line, the highest lane is the kerb lane: turn right from the kerb lane, left from the inner lane */
+  const laneFor = (e, turn, cur) => { const L = e.geo && e.geo.lanes > 1 ? e.geo.lanes : 1; if(L === 1) return 0; return turn > 0.35 ? L - 1 : turn < -0.35 ? 0 : Math.min(cur, L - 1); };
 
   /* ---------------------------------------------------------------- pedestrians ---------------------------------------------------------------- */
   const peds = [], cars = []; let parked = [], parkedAt = { x: 1e9, z: 1e9, rev: -1 }, pcols = null, pcolsAt = -1, tAcc = 0, ccols = null, pbodies = [];
@@ -44,7 +52,7 @@
     const e = p.e, a = at(e, p.s), walk = e.geo ? e.geo.walk : 0, off = p.side * (a.hw + (walk > 0.3 ? walk * 0.55 : -0.2 - Math.min(0.3, a.hw * 0.2))), nx = -a.tz, nz = a.tx;
     const fx = a.tx * p.dir, fz = a.tz * p.dir; let v = p.v; const dx = px - p.x, dz = pz - p.z, dd = Math.hypot(dx, dz); if(dd < 1.8 && (dx * fx + dz * fz) > 0) v = 0;          // someone (you) stands in the way
     p.s += p.dir * v * dt / SP; const na = at(e, clamp(p.s, 0, e.n - 1));
-    if(p.s >= e.n - 1 || p.s <= 0){ const h = hop(R(), e, p.dir, [0, 3], 0.9); if(h){ p.e = h.e; p.s = h.s; p.dir = h.d; if(rand() < 0.5) p.side = -p.side; } else { p.dir = -p.dir; p.s = clamp(p.s, 0.01, e.n - 1.01); p.side = -p.side; } }
+    if(p.s >= e.n - 1 || p.s <= 0){ const nd = nodeAtEnd(R(), e, p.dir), h = nd ? pickExit(exits(R(), nd, e, a.tx * p.dir, a.tz * p.dir, [0, 3], 0.9)) : null; if(h){ p.e = h.e; p.s = h.s; p.dir = h.d; if(rand() < 0.5) p.side = -p.side; } else { p.dir = -p.dir; p.s = clamp(p.s, 0.01, e.n - 1.01); p.side = -p.side; } }
     const tx = na.x + (-na.tz) * off, tz = na.z + na.tx * off; const mx = tx - p.x, mz = tz - p.z; p.x = p.init ? p.x + mx * Math.min(1, dt * 8) : tx; p.z = p.init ? p.z + mz * Math.min(1, dt * 8) : tz; p.init = 1; p.y = na.h + (na.br ? 0 : 0.12);
     const ty = yawOf(fx, fz); p.yaw = p.yawInit ? p.yaw + wrap(ty - p.yaw) * Math.min(1, dt * 6) : ty; p.yawInit = 1; p.mv = clamp(v / 4, 0, 1.3); p.ph += dt * v * 2.4;
   }
@@ -57,16 +65,56 @@
     const dn = WB.density(a.x, a.z); if(rand() > 0.35 + dn * 2.4) return false; const dir = rand() < 0.5 ? 1 : -1, lane = e.geo && e.geo.lanes > 1 ? Math.floor(rand() * e.geo.lanes) : 0, c = { e, s: n.i + n.t, dir, lane, v: cruise(e.cls) * (0.4 + rand() * 0.5), vm: 0.82 + rand() * 0.3, seed: Math.floor(rand() * 1e6), x: a.x, z: a.z, y: a.h, yaw: yawOf(a.tx * dir, a.tz * dir), pitch: 0, roll: 0, stuck: 0 };
     for(const o of cars) if(Math.hypot(o.x - c.x, o.z - c.z) < 12) return false; if(Math.hypot(c.x - px, c.z - pz) < 70) return false; cars.push(c); return true;
   }
-  function stepCar(c, dt, all, px, pz){
-    const e = c.e, a = at(e, c.s), g = e.geo || { lanes: 1, lw: 3.4, med: 0 }, laneOff = (g.med || 0) / 2 + (g.lw || 3.4) * (c.lane + 0.5), off = c.dir * Math.min(laneOff, Math.max(1.2, a.hw - 0.9));
+  /* TRAFFIC RULES (right-hand traffic): drive in the right lane of your direction; slow for bends and for the car in front; choose your exit before a junction, take the kerb lane to turn right and the
+   * inner lane to turn left, slow down for the turn; at a junction of 3+ roads give way to (1) cars already inside it, (2) the through road at a T, (3) the higher road class, (4) the car on your right
+   * (equal class); stop 7 m short of the junction, never wait more than 6 s (then edge out, so no deadlock); no U-turns except at a dead end; side streets are turned into from the main road. */
+  /* TRAFFIC LIGHTS: a junction of 4+ arms with at least two real streets (class >= 2) is signalised — two phases (the roads that run along the first arm's axis, and the cross roads),
+   * 14 s green, 3 s amber, 2 s all-red, offset per junction so they do not all change together. Cars stop at the line on red (and on amber when they can brake), then go. */
+  let simT = 0; const CYC = 38, GREEN = 14, AMBER = 3, REDALL = 2;
+  function signalised(Rr, nd){ if(nd._sig !== undefined) return nd._sig; let k = 0, major = 0, ax = null; for(const m of nd.mem){ const e = Rr.EDGES[m.e]; if(!e || e.rwy) continue; const mid = m.s > 0.6 && m.s < e.n - 1.6; k += mid ? 2 : 1; if(e.cls >= 2) major++; if(!ax){ const i = clamp(Math.round(m.s), 0, e.n - 1); ax = [e.TX[i], e.TZ[i]]; } } nd._ax = ax; nd._off = (hh(nd.id, 77) % 1000) / 1000 * CYC; return nd._sig = k >= 4 && major >= 2; }
+  function lightFor(nd, fx, fz){ const ph = Math.abs(fx * nd._ax[0] + fz * nd._ax[1]) > 0.7 ? 0 : 1, t = ((simT + nd._off) % CYC + CYC) % CYC, a = ph * (GREEN + AMBER + REDALL), u = ((t - a) % CYC + CYC) % CYC; return u < GREEN ? 'G' : u < GREEN + AMBER ? 'Y' : 'R'; }
+  const JUNC_PAD = 7, SEE = 26;
+  const arms = (Rr, nd) => { if(nd._arms !== undefined) return nd._arms; let k = 0; for(const m of nd.mem){ const e = Rr.EDGES[m.e]; if(!e || e.rwy) continue; k += (m.s > 0.6 && m.s < e.n - 1.6) ? 2 : 1; } return nd._arms = k; };          // a road passing through a T counts as two arms
+  function nodeAhead(c){ const Rr = R(), e = c.e, nd = nodeAtEnd(Rr, e, c.dir); if(!nd) return null; return { nd, dist: Math.max(0, (c.dir > 0 ? e.n - 1 - c.s : c.s) * SP), mid: false }; }
+  function midAhead(c){ const l = MIDS.get(c.e.id); if(!l) return null; for(let k = c.dir > 0 ? 0 : l.length - 1; k >= 0 && k < l.length; k += c.dir){ const m = l[k], d = (m.s - c.s) * c.dir; if(d > 0.15) return { nd: m.nd, dist: d * SP, s: m.s, mid: true }; } return null; }
+  /* who is at / inside / approaching each junction this frame */
+  function indexNodes(all){ const occ = new Map(); const put = (nd, c, dist, role) => { let l = occ.get(nd.id); if(!l) occ.set(nd.id, l = []); l.push({ c, dist, role }); };
+    for(const c of all){ const na = nodeAhead(c); c._na = na; c._ma = midAhead(c); if(na && na.dist < SEE) put(na.nd, c, na.dist, 'end'); if(c._ma && c._ma.dist < SEE) put(c._ma.nd, c, c._ma.dist, 'thru'); if(c.inNode && c.inDist < 11) put(c.inNode, c, -1, 'in'); } return occ; }
+  function mustYield(c, nd, role, dist, occ){
+    if(arms(R(), nd) < 3 || c.go > 0) return false; const l = occ.get(nd.id); if(!l) return false; const a = c._fx, b = c._fz, lit = signalised(R(), nd);
+    for(const o of l){ if(o.c === c) continue; const oc = o.c, inside = o.role === 'in', near = inside || (o.dist < 17 && (oc.v > 0.4 || o.dist < 9)); if(!near) continue;
+      if(inside) return true; if(lit) continue;                                                                  // on a signal the light decides, not the priority rules
+      if(role === 'end' && o.role === 'thru' && nd.kind === 'T') return true;                                  // the side street gives way to the through road
+      if(role === 'thru') { if(o.role === 'end' && nd.kind === 'T') continue; }
+      if(oc.e.cls > c.e.cls) return true; if(oc.e.cls < c.e.cls) continue;
+      const rx = -b, rz = a, rel = (oc.x - c.x) * rx + (oc.z - c.z) * rz; if(rel > 1.2 && oc.e !== c.e) return true;   // equal roads: give way to the car on your right
+    } return false; }
+  /* is there a car within ~9 m of where we would enter the next road (same direction)? */
+  const exitBlocked = (all, c, nx) => { for(const o of all){ if(o === c || o.e !== nx.e || o.dir !== nx.d) continue; if(Math.abs(o.s - nx.s) * SP < 9) return true; } return false; };
+  function stepCar(c, dt, all, px, pz, occ){
+    const Rr = R(), e = c.e, a = at(e, c.s), g = e.geo || { lanes: 1, lw: 3.4, med: 0 }, fx = a.tx * c.dir, fz = a.tz * c.dir; c._fx = fx; c._fz = fz; if(c.go > 0) c.go -= dt; if(c.inNode) c.inDist += c.v * dt; if(c.inDist > 11) c.inNode = null;
+    const laneOff = (g.med || 0) / 2 + (g.lw || 3.4) * (c.lane + 0.5), off = c.dir * Math.min(laneOff, Math.max(1.2, a.hw - 0.9));
     let vt = cruise(e.cls) * c.vm; const R2 = (SP / Math.max(1e-3, turnAt(e, c.s))); vt = Math.min(vt, Math.sqrt(3.2 * Math.max(6, R2)) + 2);
-    const fx = a.tx * c.dir, fz = a.tz * c.dir, rx = -fz * -1, rz = fx;                                       // forward and right (x east, z south: right = (-fz, fx))
+    /* the junction at the end of this road: choose the way on early, get into the right lane, slow for the turn, give way */
+    const na = c._na, ma = c._ma; let yielding = false;
+    if(na && na.dist < 44 && na.nd.mem.length >= 2){ if(!c.next || c.next.from !== e){ const op = exits(Rr, na.nd, e, fx, fz, [1, 4], 1.4); const x = pickExit(op); c.next = x ? Object.assign(x, { from: e }) : { from: e, none: true }; }
+      const nx = c.next; if(nx && !nx.none){ c.lane = laneFor(e, nx.turn, c.lane); const sharp = Math.abs(nx.turn); if(na.dist < 26) vt = Math.min(vt, sharp > 0.5 ? 5.5 : sharp > 0.2 ? 8 : 12); }
+      else if(nx && nx.none && na.dist < 20) vt = Math.min(vt, 4);                                                          // dead end: creep up and turn round
+      if(arms(Rr, na.nd) >= 3 && na.dist < SEE && mustYield(c, na.nd, 'end', na.dist, occ)){ yielding = true; vt = Math.min(vt, Math.max(0, (na.dist - JUNC_PAD) * 0.45)); }
+      if(signalised(Rr, na.nd) && na.dist < 38){ const st = lightFor(na.nd, fx, fz), room = na.dist - JUNC_PAD, need = c.v * c.v / 9; if(st === 'R' || (st === 'Y' && need <= room + 1)){ if(na.dist > JUNC_PAD - 2){ yielding = true; vt = Math.min(vt, Math.max(0, room * 0.45)); } } } }
+    if(ma && ma.dist < 40 && !(c.skipMid === ma.nd.id)){ if(!c.midFor || c.midFor !== ma.nd.id + ':' + e.id){ c.midFor = ma.nd.id + ':' + e.id; c.turnX = null; if(rand() < 0.2){ const op = exits(Rr, ma.nd, e, fx, fz, [1, 3], 0.2).filter(o => Math.abs(o.s - (o.d > 0 ? 0 : o.e.n - 1)) < 1); const x = pickExit(op); if(x) c.turnX = Object.assign(x, { s0: ma.s }); } }
+      if(c.turnX){ c.lane = laneFor(e, c.turnX.turn, c.lane); if(ma.dist < 24) vt = Math.min(vt, Math.abs(c.turnX.turn) > 0.5 ? 5.5 : 9); if(arms(Rr, ma.nd) >= 3 && ma.dist < SEE && c.turnX.turn < -0.35 && mustYield(c, ma.nd, 'thru', ma.dist, occ)){ yielding = true; vt = Math.min(vt, Math.max(0, (ma.dist - JUNC_PAD) * 0.45)); } } }
     const chk = (ox, oz, vo) => { const dx = ox - c.x, dz = oz - c.z, f = dx * fx + dz * fz, side = Math.abs(dx * -fz + dz * fx); if(f > 0 && f < 34 && side < 2.4){ const gap = f - 2 * CAR.hl; vt = Math.min(vt, Math.max(0, (gap - 1.5) * 0.7 + vo * 0.6)); if(gap < 3.2) vt = 0; } };
     for(const o of all) if(o !== c) chk(o.x, o.z, o.v); chk(px, pz, 0);
-    const acc = vt > c.v ? 2.2 : 6.5; c.v += clamp(vt - c.v, -acc * dt, acc * dt); if(c.v < 0.2 && vt === 0) c.stuck += dt; else c.stuck = 0;
-    c.s += c.dir * c.v * dt / SP; if(c.s >= e.n - 1 || c.s <= 0){ const h = hop(R(), e, c.dir, [1, 4], 1.4); if(h){ c.e = h.e; c.s = h.s; c.dir = h.d; c.lane = c.e.geo && c.e.geo.lanes > 1 ? Math.min(c.lane, c.e.geo.lanes - 1) : 0; } else { c.dir = -c.dir; c.s = clamp(c.s, 0.01, e.n - 1.01); } }
-    const na = at(c.e, clamp(c.s, 0, c.e.n - 1)), ng = c.e.geo || g, lo = c.dir * Math.min((ng.med || 0) / 2 + (ng.lw || 3.4) * (c.lane + 0.5), Math.max(1.2, na.hw - 0.9)), tx = na.x + (-na.tz) * lo, tz = na.z + na.tx * lo;
-    const px0 = c.x, pz0 = c.z; c.x = c.init ? c.x + (tx - c.x) * Math.min(1, dt * 10) : tx; c.z = c.init ? c.z + (tz - c.z) * Math.min(1, dt * 10) : tz; c.init = 1; c.y = na.h;
+    const acc = vt > c.v ? 2.2 : 6.5; c.v += clamp(vt - c.v, -acc * dt, acc * dt); if(c.v < 0.2 && vt === 0) c.stuck += dt; else c.stuck = 0; if(yielding && c.v < 0.5){ c.hold = (c.hold || 0) + dt; if(c.hold > 6){ c.go = 4; c.hold = 0; } } else if(!yielding) c.hold = 0;
+    const prevS = c.s; c.s += c.dir * c.v * dt / SP;
+    if(c.turnX && (prevS - c.turnX.s0) * (c.s - c.turnX.s0) <= 0){ const x = c.turnX, nd = ma && ma.nd; c.turnX = null; c.e = x.e; c.s = x.s; c.dir = x.d; c.lane = laneFor(x.e, x.turn, c.lane); c.inNode = nd || null; c.inDist = 0; c.next = null; c.skipMid = null; }
+    else if(c.s >= e.n - 1 || c.s <= 0){ const nx = c.next && c.next.from === e && !c.next.none ? c.next : null, nd = nodeAtEnd(Rr, e, c.dir);
+      if(nx && exitBlocked(all, c, nx)){ c.s = clamp(c.s, 0.02, e.n - 1.02); c.v = 0; }                          // the road ahead is full right up to the junction: wait on this side (no spill-back into the box)
+      else if(nx){ c.e = nx.e; c.s = nx.s; c.dir = nx.d; c.lane = laneFor(nx.e, nx.turn, c.lane); c.inNode = nd; c.inDist = 0; }
+      else { c.dir = -c.dir; c.s = clamp(c.s, 0.01, e.n - 1.01); c.lane = 0; } c.next = null; c.turnX = null; c.midFor = null; }
+    const na2 = at(c.e, clamp(c.s, 0, c.e.n - 1)), ng = c.e.geo || g, lo = c.dir * Math.min((ng.med || 0) / 2 + (ng.lw || 3.4) * (clamp(c.lane, 0, Math.max(0, (ng.lanes || 1) - 1)) + 0.5), Math.max(1.2, na2.hw - 0.9)), tx = na2.x + (-na2.tz) * lo, tz = na2.z + na2.tx * lo;
+    const px0 = c.x, pz0 = c.z; c.x = c.init ? c.x + (tx - c.x) * Math.min(1, dt * 7) : tx; c.z = c.init ? c.z + (tz - c.z) * Math.min(1, dt * 7) : tz; c.init = 1; c.y = na2.h;
     if(Math.hypot(c.x - px0, c.z - pz0) > 0.02){ const ty = yawOf(c.x - px0, c.z - pz0); c.yaw = c.yawInit ? c.yaw + wrap(ty - c.yaw) * Math.min(1, dt * 7) : ty; c.yawInit = 1; }
     const k0 = at(c.e, clamp(c.s - 0.6, 0, c.e.n - 1)), k1 = at(c.e, clamp(c.s + 0.6, 0, c.e.n - 1)); c.pitch = clamp(Math.atan2((k1.h - k0.h) * c.dir, SP * 1.2) * 0.9, -0.3, 0.3);
   }
@@ -97,12 +145,12 @@
 
   /* ---------------------------------------------------------------- the public face ---------------------------------------------------------------- */
   function step(dt, px, pz, pspeed){
-    const Rr = R(); if(!Rr || !Rr.EDGES) return; dt = Math.min(dt, 0.1); tAcc += dt; refreshParked(px, pz);
+    const Rr = R(); if(!Rr || !Rr.EDGES) return; dt = Math.min(dt, 0.1); tAcc += dt; simT += dt; refreshParked(px, pz);
     const dn = WB.density(px, pz), wantP = Math.round(10 + dn * 150), wantC = Math.round(5 + dn * 70);
     for(let i = peds.length - 1; i >= 0; i--){ const p = peds[i]; if(Math.hypot(p.x - px, p.z - pz) > 150) peds.splice(i, 1); }
     for(let i = cars.length - 1; i >= 0; i--){ const c = cars[i]; if(Math.hypot(c.x - px, c.z - pz) > 215 || c.stuck > 30) cars.splice(i, 1); }
     for(let k = 0; k < 4 && peds.length < Math.min(70, wantP); k++) trySpawnPed(px, pz); for(let k = 0; k < 2 && cars.length < Math.min(34, wantC); k++) trySpawnCar(px, pz);
-    for(const p of peds) stepPed(p, dt, px, pz); for(const c of cars) stepCar(c, dt, cars, px, pz); ccols = null;
+    for(const p of peds) stepPed(p, dt, px, pz); topo(Rr); const occ = indexNodes(cars); for(const c of cars) stepCar(c, dt, cars, px, pz, occ); ccols = null;
   }
   function fill(px, pz, npcR, carR, putPerson, putCar){
     for(const p of peds){ const dx = p.x - px, dz = p.z - pz; if(dx * dx + dz * dz > npcR * npcR) continue; putPerson(p.x, p.y, p.z, p.yaw, p.ph, p.mv, pack(hsl(p.hue, 55, 52)), pack(hsl((p.hue * 7 + 40) % 360, 30, 24))); }
@@ -113,6 +161,7 @@
   function cols(px, pz){ const out = []; const add = c => { if((c.x - px) ** 2 + (c.z - pz) ** 2 > 1600) return; out.push(0, c.x, c.z, CAR.hw + 0.1, CAR.hl + 0.1, Math.cos(c.yaw), Math.sin(c.yaw), c.y + 1.5); }; parked.forEach(add); cars.forEach(add); return Float32Array.from(out); }
   /* kinematic bodies (traffic.js shape) for the cars you drive: parked + moving cars within 60 m */
   function bodies(px, pz){ const out = []; const add = (c, u) => { if((c.x - px) ** 2 + (c.z - pz) ** 2 > 3600) return; out.push({ s: { x: c.x, z: c.z, yaw: c.yaw, u: u || 0, v: 0, r: 0 }, hl: CAR.hl, hw: CAR.hw, fixed: true }); }; parked.forEach(c => add(c, 0)); cars.forEach(c => add(c, c.v)); return out; }
+  const mkCar = (e, s0, dir, lane, v) => { const a = at(e, s0); return { e, s: s0, dir, lane: lane || 0, v: v || 0, vm: 1, seed: 1, x: a.x, z: a.z, y: a.h, yaw: yawOf(a.tx * dir, a.tz * dir), pitch: 0, roll: 0, stuck: 0 }; };
   const reset = () => { peds.length = 0; cars.length = 0; parked = []; parkedAt = { x: 1e9, z: 1e9, rev: -1 }; };
-  return { step, fill, cols, bodies, reset, count: () => ({ peds: peds.length, cars: cars.length, parked: parked.length }), _peds: peds, _cars: cars, _parked: () => parked, seed: s => { seedN = s >>> 0; } };
+  return { _t: { signalised, lightFor, setT: v => { simT = v; }, laneFor, exits, nodeAtEnd, topo, mkCar, stepCar, indexNodes, at, yawOf }, step, fill, cols, bodies, reset, count: () => ({ peds: peds.length, cars: cars.length, parked: parked.length }), _peds: peds, _cars: cars, _parked: () => parked, seed: s => { seedN = s >>> 0; } };
 });
