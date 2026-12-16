@@ -1,14 +1,14 @@
 {
   "model": 2,
-  "tickIndex": 40275599,
+  "tickIndex": 40527599,
   "state": {
-    "fairValue": 0.9418702690103217,
-    "momentum": -0.0007343626195913602,
-    "vol": 0.0012713401952525233,
-    "spike": 1.872750480483597e-8,
-    "price": 0.9411786123181827
+    "fairValue": 0.8678068408654179,
+    "momentum": -0.0010244083928266962,
+    "vol": 0.0013506054493198332,
+    "spike": 4.9898988854653696e-18,
+    "price": 0.866917852254283
   },
-  "t": 1797339490059,
+  "t": 1797402476505,
   "adjustments": [
     {
       "tickIndex": 8662345,
@@ -221,11 +221,17 @@
       "delta": -1.32,
       "at": 1797265201084,
       "id": "ecomxnhaojg"
+    },
+    {
+      "tickIndex": 40523945,
+      "delta": -10.49,
+      "at": 1797401386404,
+      "id": "ecomxpqdlt0"
     }
   ],
-  "lastAdjKey": "ecomxnhaojg",
+  "lastAdjKey": "ecomxpqdlt0",
   "dayAgo": {
-    "tickIndex": 39930000,
-    "n": 0.8346
+    "tickIndex": 40182000,
+    "n": 0.959
   }
 }
