@@ -2,7 +2,7 @@
  * The engine (≈110 KB of JS + CSS) is fetched the first time somebody actually steps outside, then cached by the browser; nothing is downloaded for players who stay in WestOS.
  * Read os/realworld/README.md before changing anything. */
 (window.__OSM = window.__OSM || []).push(function(K){
-  const OS = K.facade, FILES = ['terrain', 'mesh', 'layout', 'vehicles', 'nav', 'chunkgen', 'env', 'weather', 'gfxprefs', 'gfx', 'screens', 'interiors', 'cells', 'props', 'glb', 'phys', 'drive', 'traffic', 'fx', 'crime', 'jobs', 'npcs', 'net', 'streamer', 'minimap', 'game'].map(f => 'os/realworld/' + f + '.js');
+  const OS = K.facade, FILES = ['terrain', 'mesh', 'layout', 'vehicles', 'nav', 'chunkgen', 'env', 'weather', 'gfxprefs', 'gfx', 'screens', 'interiors', 'cells', 'props', 'glb', 'phys', 'drive', 'traffic', 'fx', 'crime', 'jobs', 'npcs', 'net', 'streamer', 'minimap', 'carwheels', 'game'].map(f => 'os/realworld/' + f + '.js');
   /* BETA MAP (administrators only, Settings → Administrator): read ONCE when the engine loads. While it is on the world is a sandbox — no presence, no purchases/sales (K.betaWorld, api.js), its own saved positions. */
   const wantBeta = () => { try{ return OS.auth.isAdmin() && localStorage.getItem('wosBetaMap') === '1'; }catch(e){ return false; } };       // device-only (NOT a synced pref: the cloud copy of prefs overwrote it on every sign-in)
   let api = null, loading = null, betaOn = false; const btn = document.getElementById('rwGo'), brand = document.getElementById('rwBrand'), menu = document.getElementById('rwMenu'), screen = document.getElementById('screen');

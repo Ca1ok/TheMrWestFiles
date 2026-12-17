@@ -56,10 +56,11 @@
       const ix = Math.max(0, cs.findIndex(c => c.id === want)), k = cs[ix], sc = k.length && m.drive ? clamp(m.drive.len / k.length, 0.9, 1.25) : 1; v = ix + sc / 2; kMemo.set(key, v); return v;
     }
     /* parked / stolen cars (V.list) are drawn with the same detailed models as the cars on the road: appended to carBuf right after the NPC cars (carFilled) and drawn by drawCars in the same call */
+    const wheelsOn = () => !!(RW.CarWheels && RW.Props && RW.Props.cars && RW.Props.cars.length), wheelK = c => wheelsOn() ? RW.CarWheels.pack(c.ws || 0, c.sa || 0) : 0;          /* slot 6 of a car record = wheel angles (only for the detailed models; the procedural fallback car keeps 0) */
     function kenneyStolen(q){
       const m = VD.get(q.id), code = kCode(m, q.npc != null ? q.npc : q.kv); if(!code) return false;
       let n = carFilled + kvN; if(n * 8 + 8 > carBuf.length){ const nb = new Float32Array(Math.max(carBuf.length * 2, (n + 1) * 8)); nb.set(carBuf); carBuf = nb; }
-      const o = n * 8; carBuf[o] = q.x; carBuf[o + 1] = q.y != null ? q.y : T.height(q.x, q.z) + 0.1; carBuf[o + 2] = q.z; carBuf[o + 3] = q.yaw; carBuf[o + 4] = q.pitch || 0; carBuf[o + 5] = q.roll || 0; carBuf[o + 6] = 0; carBuf[o + 7] = code;
+      const o = n * 8; carBuf[o] = q.x; carBuf[o + 1] = q.y != null ? q.y : T.height(q.x, q.z) + 0.1; carBuf[o + 2] = q.z; carBuf[o + 3] = q.yaw; carBuf[o + 4] = q.pitch || 0; carBuf[o + 5] = q.roll || 0; carBuf[o + 6] = wheelK(q); carBuf[o + 7] = code;
       kvN++; return true;
     }
     function fillVehicles(){
@@ -276,7 +277,7 @@
           if(t - d.edgeAt > 4000){ d.edgeAt = t; toast('That is the edge of the map — turn around.'); } }
       }
       if(fx && d.car && !d.wreck){ if(s.hit > 2.5 && t - d.hitAt > 120){ d.hitAt = t; carHit(d, s.hit); carSmoke(d); } if(s.boosting && t - nitAt > 90){ nitAt = t; const L2 = d.m.drive.len * 0.5; fx.impact(s.x - Math.sin(s.yaw) * L2, s.y + 0.45, s.z + Math.cos(s.yaw) * L2, -Math.sin(s.yaw), Math.cos(s.yaw), 0.22); } }
-      q.x = s.x; q.z = s.z; q.yaw = s.yaw; q.y = s.y + (d.car ? 0.1 : 0.05); q.pitch = s.pitch; q.roll = s.roll;
+      q.x = s.x; q.z = s.z; q.yaw = s.yaw; q.y = s.y + (d.car ? 0.1 : 0.05); q.pitch = s.pitch; q.roll = s.roll; q.ws = s.ws; q.sa = s.sa;
       P.x = s.x; P.z = s.z; P.y = P.cy = s.y; P.vx = P.vz = P.vy = 0; P.inside = false; P.mv = 0; curNpc = curDoor = null; V.look = null;
       if(q.rentEnd && OS.now() >= q.rentEnd){ endDrive('home', 'Your rental ' + d.m.name + ' has been returned to the dealer — the day is up.'); return; }       // a 24 h rental ends even while you are at the wheel
       if(s.crashed && !d.car && fx && !d.wreck) startWreck(d);
@@ -391,12 +392,18 @@
         if(tg){ const mb = new M.MB(128), y = T.height(tg.x, tg.z); mb.boxAA(tg.x - 0.18, y, tg.z - 0.18, tg.x + 0.18, y + 38, tg.z + 0.18, '#ffd24a', '#ffd24a', 200); mb.boxAA(tg.x - 0.9, y, tg.z - 0.9, tg.x + 0.9, y + 0.12, tg.z + 0.9, '#ffd24a', '#ffd24a', 200); jobMesh = gfx.upload(mb.finish()); } }
     }
     const lifeCols = () => { if(!(window.RW_BETA && RW.Life)) return null; const n = performance.now(); if(!lifeCols.c || n - lifeCols.t > 250){ lifeCols.t = n; lifeCols.c = RW.Life.cols(P.x, P.z); } return lifeCols.c; };
-    const collSets = () => { const sets = []; if(!S.room){ st.nearCols(P.x, P.z, c => sets.push({ a: c, st: 8 })); const lc = lifeCols(); if(lc && lc.length) sets.push({ a: lc, st: 8 }); if(dynColsA) sets.push({ a: dynColsA, st: 8 }); if(V.cols) sets.push({ a: V.cols, st: 8 }); const cc = crime.cols(); if(cc && !(dv && dv.car)) sets.push({ a: cc, st: 8 }); if(footA && !dv) sets.push({ a: footA, st: 8 }); } if(S.room){ const cs = cells.sets(); for(let i = 0; i < cs.length; i++) sets.push(cs[i]); } return sets; };
+    const collSets = noLife => { const sets = []; if(!S.room){ st.nearCols(P.x, P.z, c => sets.push({ a: c, st: 8 })); const lc = noLife ? null : lifeCols(); if(lc && lc.length) sets.push({ a: lc, st: 8 }); if(dynColsA) sets.push({ a: dynColsA, st: 8 }); if(V.cols) sets.push({ a: V.cols, st: 8 }); const cc = crime.cols(); if(cc && !(dv && dv.car)) sets.push({ a: cc, st: 8 }); if(footA && !dv) sets.push({ a: footA, st: 8 }); } if(S.room){ const cs = cells.sets(); for(let i = 0; i < cs.length; i++) sets.push(cs[i]); } return sets; };
 
     /* ---------------- people & cars ---------------- */
     async function loadBots(){ if(window.RW_BETA){ botList = []; return; } try{ const m = await (RW.botSource ? RW.botSource() : OS.homes.bots()); botList = Object.keys(m || {}).map(id => { const r = m[id], n = +id.slice(1); return { id, n, b: { n, job: r.j || 'baker', thrift: typeof r.th === 'number' ? r.th : 0.5 }, home: r.h ? G.house(+String(r.h).slice(1)) : null, shirt: pack(hsl(G.h32(n, 19) % 360, 55, 52)), pants: pack(hsl(G.h32(n, 21) % 360, 30, 24)), init: 0, x: 0, z: 0, tx: 0, tz: 0, vx: 0, vz: 0, yaw: 0, ph: 0, mv: 0, vis: false, t: 0 }; }); }catch(e){} }
+    const lifeCtx = { on: false, sets: null, dis: null };
     function stepNPCs(t, dt){
-      if(window.RW_BETA && RW.Life){ try{ RW.Life.step(dt, P.x, P.z, 0); }catch(e){ if(!RW.Life._err){ RW.Life._err = 1; console.warn('westlife', e); } } }          // Westnida: pedestrians, traffic and parked cars follow the roads (westlife.js)
+      if(window.RW_BETA && RW.Life){ try{
+        if(!lifeCtx.on && Dr && Tr && VD){ lifeCtx.on = true; const lw = { cy: 0, cur: null, ground: (x, z) => { const q = lw.cur && lw.cur.__gnd ? lw.cur.__gnd(x, z) : NaN; return q === q ? q : T.groundRef(x, z, lw.cy); }, lift: kerbLift, grip: 1, push: (x, z, y, r) => { const o = Phys.resolve(x, z, y, lifeCtx.sets || [], lifeCtx.dis, r), q = T.railPush(o.x, o.z, y, r); return q || { x: o.x, z: o.z }; } };
+          RW.Life.attach({ Drive: Dr, Traffic: Tr, model: carModelOf, world: s => { lw.cy = s.y; lw.cur = s; lw.grip = wxGrip(); return lw; }, pack: (a, b) => wheelsOn() ? RW.CarWheels.pack(a, b) : 0, now: () => OS.now() / 1000,
+            extra: () => { if(dv && dv.car && dv.s){ const d = dv.m.drive; return [{ s: dv.s, hl: d.len / 2, hw: d.wid / 2 }]; } if(S.mode === 'world' && !S.room) return [{ s: { x: P.x, z: P.z, yaw: P.yaw, u: 0, v: 0, r: 0 }, hl: 0.45, hw: 0.45 }]; return []; } }); }
+        lifeCtx.sets = collSets(true); lifeCtx.dis = cells.disabled();                    // the traffic cars collide with the same buildings / props you do (not with their own boxes)
+        RW.Life.step(dt, P.x, P.z, P.yaw); }catch(e){ if(!RW.Life._err){ RW.Life._err = 1; console.warn('westlife', e); } } }          // Westnida: pedestrians, traffic and parked cars follow the roads (westlife.js)
       if(t - npcAt >= 100){ const now = OS.now(), nhh = S.nh; npcAt = t;
         for(const q of botList){ let s; try{ s = npcs.state(q.b, q.home, now, nhh, 0); }catch(e){ continue; }
           /* the car is still arriving when the timetable says it has (a real car lags a little): whoever drives it steps out only once it has stopped (≤ 30 s) — the walk to the door starts then */
@@ -458,7 +465,7 @@
         if(!(q.isCar || q.cs) || !q.route || n >= NCP_MAX || (!q.cs && (d2 > NCP_R * NCP_R || (q.sp < 2 && (q.f || 0) > 0.05))) || (q.cs && !keep)){ q.cs = null; continue; } n++;
         let c = q.cs;
         if(!c){ const m = carModelOf(q.n), ap = Tr.create(q.route, q.n, m), pose = (q.f || 0) < 0.05 && q.lastRest ? q.lastRest : Tr.seed(ap, q.f || 0), s = Dr.car(m, { x: pose.x, z: pose.z, yaw: pose.yaw }); s.y = T.height(pose.x, pose.z); s.u = (q.f || 0) < 0.03 ? 0 : Math.min(ap.vc, q.sp || 0);
-          c = q.cs = { s, ap, m, linger: 0, get x(){ return s.x; }, get z(){ return s.z; }, get y(){ return s.y; }, get yaw(){ return s.yaw; }, get pitch(){ return s.pitch; }, get roll(){ return s.roll; } }; }
+          c = q.cs = { s, ap, m, linger: 0, get x(){ return s.x; }, get z(){ return s.z; }, get y(){ return s.y; }, get yaw(){ return s.yaw; }, get pitch(){ return s.pitch; }, get roll(){ return s.roll; }, get ws(){ return s.ws; }, get sa(){ return s.sa; } }; }
         else if(c.ap.route !== q.route){ c.ap = Tr.create(q.route, q.n, c.m); const off = Tr.attach(c.ap, c.s.x, c.s.z);
           /* the driver changed its mind (new trip): the car just drives on from where it is, onto the new lane (a U-turn, a swing round a corner, pulling over — it may do it badly, but it never teleports or flips its heading).
            * Only a car that is out of sight (> 70 m) or hopelessly far from its new route (> 120 m) is put on the new lane directly. */
@@ -481,7 +488,7 @@
     const PL = { names: [], bufs: [], rev: -1 }, CARS = { h: new Map(), bufs: [], rev: -1 }, CAR_NEAR = 90;
     function ensureModels(){ const Pr = RW.Props; if(!Pr || PL.rev === Pr.rev) return; PL.rev = Pr.rev;
       PL.names = (KENNEY_PEOPLE ? Pr.people : []).map((p, i) => { gfx.setActorModel('person' + i, p.m, Pr.pivot); return 'person' + i; }); PL.bufs = PL.names.map(() => ({ a: new Float32Array(8 * 64), n: 0 }));
-      CARS.h.forEach(h => gfx.propFree(h)); CARS.h = new Map(); CARS.bufs = Pr.cars.flatMap(() => [{ a: new Float32Array(8 * 32), n: 0 }, { a: new Float32Array(8 * 32), n: 0 }]); }
+      CARS.h.forEach(h => gfx.propFree(h)); CARS.h = new Map(); CARS.bufs = Pr.cars.flatMap(() => [{ a: new Float32Array(8 * 32), n: 0 }, { a: new Float32Array(8 * 32), n: 0 }]); CARS.sp = []; CARS.wb = { a: new Float32Array(8 * 128), n: 0 }; if(CARS.wh){ gfx.propFree(CARS.wh); CARS.wh = null; } }
     const push8 = (b, src, o) => { if(b.n * 8 + 8 > b.a.length){ const na = new Float32Array(b.a.length * 2); na.set(b.a); b.a = na; } b.a.set(src.subarray(o, o + 8), b.n++ * 8); };
     /* the eight procedural people (gfx.js PEOPLE): the outfit / hair / face a person has comes from their shirt colour seed, so somebody always looks the same */
     const PV_N = (RW.GFX && RW.GFX.PEOPLE_N) || 0, PVB = Array.from({ length: PV_N }, () => ({ a: new Float32Array(8 * 64), n: 0 })), variantOf = sh => (Math.imul(sh | 0, 2654435761 | 0) >>> 11) % PV_N;
@@ -489,19 +496,27 @@
       if(!nv && PV_N){ PVB.forEach(b => { b.n = 0; }); for(let i = 0; i < n; i++) push8(PVB[variantOf(buf[i * 8 + 6])], buf, i * 8); PVB.forEach((b, v) => { if(b.n) gfx.actors('personV' + v, b.a, b.n); }); return; }
       if(!nv){ gfx.actors('person', buf, n); return; } PL.bufs.forEach(b => { b.n = 0; });
       for(let i = 0; i < n; i++) push8(PL.bufs[Math.abs(buf[i * 8 + 6] | 0) % nv], buf, i * 8); PL.bufs.forEach((b, v) => { if(b.n) gfx.actors(PL.names[v], b.a, b.n); }); }
-    function drawCars(buf, n){ const cs = RW.Props.cars, nv = cs.length; if(!nv){ gfx.actors('car', buf, n); return; } CARS.bufs.forEach(b => { b.n = 0; }); const px = P.x, pz = P.z, tmp = new Float32Array(8);
-      for(let i = 0; i < n; i++){ const o = i * 8, v = Math.abs(buf[o + 7] | 0) % nv, dx = buf[o] - px, dz = buf[o + 2] - pz; tmp[0] = buf[o]; tmp[1] = buf[o + 1]; tmp[2] = buf[o + 2]; tmp[3] = buf[o + 3]; { const f7 = buf[o + 7], fr = f7 - Math.floor(f7); tmp[4] = fr > 0.01 ? fr * 2 : 1; } tmp[5] = 0xffffff; tmp[6] = buf[o + 4]; tmp[7] = buf[o + 5]; push8(CARS.bufs[v * 2 + (dx * dx + dz * dz > CAR_NEAR * CAR_NEAR ? 1 : 0)], tmp, 0); }
-      CARS.bufs.forEach((b, k) => { if(!b.n) return; const m = cs[k >> 1][(k & 1) ? 'm1' : 'm0']; let h = CARS.h.get(m); if(!h){ h = gfx.propUpload(m); CARS.h.set(m, h); } gfx.props(h, b.a, b.n, true, cfg.carRange * 0.85, cfg.carRange, true); }); }
+    /* CAR WHEELS: the near mesh of every model is split into a wheel-less body + four wheel positions (carwheels.js); each near car draws the body and four instances of one wheel mesh, turned by the car's
+     * real rolling angle and (front pair) steering angle, which drive.js keeps for the player's car and every NPC car alike (slot 6 of the car record = CarWheels.pack(ws, sa)). Far cars keep their fused wheels. */
+    const CW = RW.CarWheels, wspl = k => { const c = CARS.sp[k]; if(c !== undefined) return c; const cs = RW.Props.cars, sp = CW ? CW.split(cs[k].m0) : null; return CARS.sp[k] = sp && sp.wheels.length === 4 ? sp : null; };
+    function drawCars(buf, n){ const cs = RW.Props.cars, nv = cs.length; if(!nv){ gfx.actors('car', buf, n); return; } CARS.bufs.forEach(b => { b.n = 0; }); CARS.wb.n = 0; const px = P.x, pz = P.z, tmp = new Float32Array(8), tw = new Float32Array(8);
+      for(let i = 0; i < n; i++){ const o = i * 8, v = Math.abs(buf[o + 7] | 0) % nv, dx = buf[o] - px, dz = buf[o + 2] - pz, far = dx * dx + dz * dz > CAR_NEAR * CAR_NEAR; tmp[0] = buf[o]; tmp[1] = buf[o + 1]; tmp[2] = buf[o + 2]; tmp[3] = buf[o + 3]; { const f7 = buf[o + 7], fr = f7 - Math.floor(f7); tmp[4] = fr > 0.01 ? fr * 2 : 1; } tmp[5] = 0xffffff; tmp[6] = buf[o + 4]; tmp[7] = buf[o + 5]; push8(CARS.bufs[v * 2 + (far ? 1 : 0)], tmp, 0);
+        const sp = far ? null : wspl(v); if(!sp) continue; const k = tmp[4], yaw = tmp[3], cp = Math.cos(tmp[6]), spn = Math.sin(tmp[6]), cr = Math.cos(tmp[7]), sr = Math.sin(tmp[7]), ct = Math.cos(-yaw), st = Math.sin(-yaw), wk = CW.unpack(buf[o + 6] | 0);
+        for(const w of sp.wheels){ let lx = w.x * k, ly = w.y * k - 0.4 * k, lz = w.z * k;                                          // the same transform the prop shader gives the body: roll, pitch (about the pivot 0.4 k above the origin), yaw
+          let x1 = lx * cr + ly * sr, y1 = -lx * sr + ly * cr, z1 = lz; let y2 = y1 * cp - z1 * spn, z2 = y1 * spn + z1 * cp; y2 += 0.4 * k; const x3 = x1 * ct + z2 * st, z3 = -x1 * st + z2 * ct;
+          tw[0] = tmp[0] + x3; tw[1] = tmp[1] + y2 - 0.4 * k; tw[2] = tmp[2] + z3; tw[3] = yaw + (w.front ? wk.steer : 0); tw[4] = k; tw[5] = 0xffffff; tw[6] = tmp[6] - wk.spin; tw[7] = 0; push8(CARS.wb, tw, 0); } }
+      CARS.bufs.forEach((b, kk) => { if(!b.n) return; const car = cs[kk >> 1], near = !(kk & 1), sp = near ? wspl(kk >> 1) : null, m = near ? (sp ? sp.body : car.m0) : car.m1; let h = CARS.h.get(m); if(!h){ h = gfx.propUpload(m); CARS.h.set(m, h); } gfx.props(h, b.a, b.n, true, cfg.carRange * 0.85, cfg.carRange, true); });
+      if(CARS.wb.n && CW){ if(!CARS.wh) CARS.wh = gfx.propUpload(CW.wheelMesh()); gfx.props(CARS.wh, CARS.wb.a, CARS.wb.n, true, cfg.carRange * 0.85, cfg.carRange, true); } }
     function fillActors(){
       let np = 0, nc = 0; const px = P.x, pz = P.z, put = (buf, i, x, y, z, yaw, ph, mv, sh, pa) => { const o = i * 8; buf[o] = x; buf[o + 1] = y; buf[o + 2] = z; buf[o + 3] = yaw; buf[o + 4] = ph; buf[o + 5] = mv; buf[o + 6] = sh; buf[o + 7] = pa; };
       const grow = (buf, n) => (n * 8 + 8 > buf.length) ? (() => { const b = new Float32Array(buf.length * 2); b.set(buf); return b; })() : buf;
       lookNpc = null; let best = 0.985; const fx = Math.sin(P.yaw) * Math.cos(P.pitch), fz = -Math.cos(P.yaw) * Math.cos(P.pitch), fy = Math.sin(P.pitch);
-      for(const q of botList){ if(q.cs && !q.isCar){ const c = q.cs, cdx = c.x - px, cdz = c.z - pz; if(cdx * cdx + cdz * cdz <= cfg.carRange ** 2){ carBuf = grow(carBuf, nc); put(carBuf, nc++, c.x, c.y + 0.1, c.z, c.yaw, c.pitch, c.roll, 0, kCode(c.m, q.n)); } }          // a car that has just arrived and is still pulling up
+      for(const q of botList){ if(q.cs && !q.isCar){ const c = q.cs, cdx = c.x - px, cdz = c.z - pz; if(cdx * cdx + cdz * cdz <= cfg.carRange ** 2){ carBuf = grow(carBuf, nc); put(carBuf, nc++, c.x, c.y + 0.1, c.z, c.yaw, c.pitch, c.roll, wheelK(c), kCode(c.m, q.n)); } }          // a car that has just arrived and is still pulling up
         if(!q.vis) continue; const dx = q.x - px, dz = q.z - pz, d2 = dx * dx + dz * dz, car = q.isCar; if(d2 > (car ? cfg.carRange : cfg.npcRange) ** 2) continue; const y = T.height(q.x, q.z) + (car ? 0.1 : 0);
-        if(car){ carBuf = grow(carBuf, nc); const c = q.cs; if(c) put(carBuf, nc++, c.x, c.y + 0.1, c.z, c.yaw, c.pitch, c.roll, 0, kCode(c.m, q.n)); else if(q.kRoute === q.route && q.kRoute) put(carBuf, nc++, q.kx, T.height(q.kx, q.kz) + 0.1, q.kz, q.kyaw, 0, 0, 0, kCode(carModelOf(q.n), q.n)); else put(carBuf, nc++, q.x, y, q.z, q.yaw, 0, 0, 0, kCode(carModelOf(q.n), q.n)); } else { actorBuf = grow(actorBuf, np); put(actorBuf, np++, q.x, y, q.z, q.yaw, q.ph, q.mv, q.shirt, q.pants); }
+        if(car){ carBuf = grow(carBuf, nc); const c = q.cs; if(c) put(carBuf, nc++, c.x, c.y + 0.1, c.z, c.yaw, c.pitch, c.roll, wheelK(c), kCode(c.m, q.n)); else if(q.kRoute === q.route && q.kRoute) put(carBuf, nc++, q.kx, T.height(q.kx, q.kz) + 0.1, q.kz, q.kyaw, 0, 0, 0, kCode(carModelOf(q.n), q.n)); else put(carBuf, nc++, q.x, y, q.z, q.yaw, 0, 0, 0, kCode(carModelOf(q.n), q.n)); } else { actorBuf = grow(actorBuf, np); put(actorBuf, np++, q.x, y, q.z, q.yaw, q.ph, q.mv, q.shirt, q.pants); }
         if(d2 < 400){ const d = Math.sqrt(d2), dot = (dx * fx + dz * fz + (y + 1.2 - (P.y + cfg.eye)) * fy) / d; if(dot > best){ best = dot; lookNpc = q; } } }
       if(net) net.others.forEach(o => { if(o.inside || o.v) return; const dx = o.x - px, dz = o.z - pz; if(dx * dx + dz * dz > cfg.npcRange ** 2) return; const h = G.h32(G.hash(o.uid), 5) % 360; actorBuf = grow(actorBuf, np); put(actorBuf, np++, o.x, T.height(o.x, o.z), o.z, o.yaw, o.ph, o.mv, pack(hsl(h, 70, 50)), pack(hsl(h, 20, 25))); });
-      if(window.RW_BETA && RW.Life) RW.Life.fill(px, pz, cfg.npcRange, cfg.carRange, (x, y, z, yaw, ph, mv, sh, pa) => { actorBuf = grow(actorBuf, np); put(actorBuf, np++, x, y, z, yaw, ph, mv, sh, pa); }, (x, y, z, yaw, pitch, roll, seed) => { carBuf = grow(carBuf, nc); put(carBuf, nc++, x, y + 0.1, z, yaw, pitch, roll, 0, kCode(carModelOf(seed), seed)); });
+      if(window.RW_BETA && RW.Life) RW.Life.fill(px, pz, cfg.npcRange, cfg.carRange, (x, y, z, yaw, ph, mv, sh, pa) => { actorBuf = grow(actorBuf, np); put(actorBuf, np++, x, y, z, yaw, ph, mv, sh, pa); }, (x, y, z, yaw, pitch, roll, seed, wk) => { carBuf = grow(carBuf, nc); put(carBuf, nc++, x, y + 0.1, z, yaw, pitch, roll, wk || 0, kCode(carModelOf(seed), seed)); });
       carFilled = nc; kvN = 0; return [np, nc];
     }
     /* the clerks of the cell you are standing in (drawn with indoor lighting) */

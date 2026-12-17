@@ -61,9 +61,9 @@
   const CAR = { hl: 2.35, hw: 0.95 };
   const cruise = cls => cls >= 4 ? 25 : cls === 3 ? 17 : cls === 2 ? 12.5 : 9;
   function trySpawnCar(px, pz){
-    const [x, z] = spawnPoint(px, pz, 80, 190); const n = WB.nearest(x, z, 40, 1, 4); if(!n || n.hw < 2.5) return false; const Rr = R(), e = Rr.EDGES[n.ei]; if(!e || e.rwy || e.n < 4) return false; const a = at(e, n.i + n.t); if(a.pad) return false;
+    const [x, z] = spawnPoint(px, pz, 80, 200); if(PH && inCone(x, z, px, pz)) return false; const n = WB.nearest(x, z, 40, 1, 4); if(!n || n.hw < 2.5) return false; const Rr = R(), e = Rr.EDGES[n.ei]; if(!e || e.rwy || e.n < 4) return false; const a = at(e, n.i + n.t); if(a.pad) return false;
     const dn = WB.density(a.x, a.z); if(rand() > 0.35 + dn * 2.4) return false; const dir = rand() < 0.5 ? 1 : -1, lane = e.geo && e.geo.lanes > 1 ? Math.floor(rand() * e.geo.lanes) : 0, c = { e, s: n.i + n.t, dir, lane, v: cruise(e.cls) * (0.4 + rand() * 0.5), vm: 0.82 + rand() * 0.3, seed: Math.floor(rand() * 1e6), x: a.x, z: a.z, y: a.h, yaw: yawOf(a.tx * dir, a.tz * dir), pitch: 0, roll: 0, stuck: 0 };
-    for(const o of cars) if(Math.hypot(o.x - c.x, o.z - c.z) < 12) return false; if(Math.hypot(c.x - px, c.z - pz) < 70) return false; cars.push(c); return true;
+    for(const o of cars) if(Math.hypot(o.x - c.x, o.z - c.z) < 12) return false; if(Math.hypot(c.x - px, c.z - pz) < 70) return false; if(PH){ if(!spawnPhysical(c)) return false; c.body = { s: c.d, hl: c.m.drive.len / 2, hw: c.m.drive.wid / 2 }; } cars.push(c); return true;
   }
   /* TRAFFIC RULES (right-hand traffic): drive in the right lane of your direction; slow for bends and for the car in front; choose your exit before a junction, take the kerb lane to turn right and the
    * inner lane to turn left, slow down for the turn; at a junction of 3+ roads give way to (1) cars already inside it, (2) the through road at a T, (3) the higher road class, (4) the car on your right
@@ -143,25 +143,99 @@
     parked = out; pcols = null; pbodies = null;
   }
 
+  /* ================================================================ PHYSICAL TRAFFIC ================================================================
+   * With attach({ Drive, Traffic, model, world, extra }) (game.js does it) every traffic car is a REAL car: the same tyre / suspension / collision physics (drive.js) as the one you drive, steered by
+   * the same driver (traffic.js: lane keeping, IDM following, braking for bends) — so cars cannot teleport, slide through each other or ignore you; they bump you, you bump them, they can spin out.
+   * What this file adds is the ROAD LAYER on top: a PLAN (the roads it will take, chosen at junctions; lane changes into the kerb / inner lane before a turn; side streets taken from the main road;
+   * a U-turn at a dead end) turned into a lane-offset ROUTE polyline for the driver, and the junction RULES (give way / traffic lights) which act on a driver as a virtual stop line (a ghost body in
+   * its way — an obeyed stopped car that is never overtaken). Without attach() the old kinematic cars above are used (Node tests, no models). */
+  let PH = null; const attach = cfg => { PH = cfg; };
+  const sm01 = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+  const laneMax = e => Math.max(0, (e.geo && e.geo.lanes > 1 ? e.geo.lanes : 1) - 1);
+  const laneOffAt = (e, i, lane) => { const g = e.geo || { lanes: 1, lw: 3.4, med: 0 }; return Math.min((g.med || 0) / 2 + (g.lw || 3.4) * (lane + 0.5), Math.max(1.2, e.W[clamp(Math.round(i), 0, e.n - 1)] / 2 - 0.9)); };
+  const planLen = plan => { let t = 0; for(const it of plan) t += Math.abs(it.s1 - it.s0) * SP; return t; };
+  /* one stretch of one road: from s0 to where it ends (the road's end, or the mid-road side street we turn into), and what comes next */
+  function planItem(Rr, e, s0, dir, lane, noBranch){
+    topo(Rr); let s1 = dir > 0 ? e.n - 1 : 0, next = null; const mids = MIDS.get(e.id);
+    if(mids && !noBranch){ const ord = dir > 0 ? mids : mids.slice().reverse(); for(const m of ord){ if((m.s - s0) * dir < 1.5) continue; if(rand() < 0.16){ const a = at(e, m.s), op = exits(Rr, m.nd, e, a.tx * dir, a.tz * dir, [1, 3], 0.2).filter(o => Math.abs(o.s - (o.d > 0 ? 0 : o.e.n - 1)) < 1); const x = pickExit(op); if(x){ s1 = m.s; next = x; break; } } } }
+    if(!next){ const nd = nodeAtEnd(Rr, e, dir); if(nd){ const a = at(e, s1), op = exits(Rr, nd, e, a.tx * dir, a.tz * dir, [1, 4], 1.4); for(const o of op){ const far = nodeAtEnd(Rr, o.e, o.d); if(!far && o.e.n < 28) o.w *= 0.15; } next = pickExit(op); } }
+    const lane1 = laneFor(e, next ? next.turn : 0, lane); return { e, dir, s0, s1, lane0: clamp(lane, 0, laneMax(e)), lane1: clamp(lane1, 0, laneMax(e)), next };
+  }
+  function extendPlan(c, minLen){ const Rr = R(); let tot = planLen(c.plan), last = c.plan[c.plan.length - 1], guard = 0;
+    while(tot < minLen && guard++ < 14){ const nx = last.next; const it = nx ? planItem(Rr, nx.e, nx.s, nx.d, Math.min(last.lane1, laneMax(nx.e)), false) : planItem(Rr, last.e, last.s1, -last.dir, 0, true); if(!nx) it.uturn = true; c.plan.push(it); tot += Math.abs(it.s1 - it.s0) * SP; last = it; } }
+  /* the plan as a polyline: lane offsets per road, blending into the turn lane over the last ~34 m of each; `from` = where the car is now (so a re-plan never moves the start) */
+  function buildRoute(c, fx, fz){
+    const pts = [], segs = []; let arc = 0; const push = (x, z) => { if(pts.length){ const q = pts[pts.length - 1], d = Math.hypot(x - q[0], z - q[1]); if(d < 0.6) return; arc += d; } pts.push([x, z]); };
+    if(fx !== undefined) push(fx, fz);
+    for(const it of c.plan){ const total = Math.abs(it.s1 - it.s0) * SP, n = Math.max(1, Math.ceil(Math.abs(it.s1 - it.s0))), seg = { it, a0: arc };
+      for(let q = 0; q <= n; q++){ const s = it.s0 + (it.s1 - it.s0) * q / n, a = at(it.e, s), b = sm01((total * (1 - q / n)) / 34), off = it.dir * (laneOffAt(it.e, s, it.lane1) + (laneOffAt(it.e, s, it.lane0) - laneOffAt(it.e, s, it.lane1)) * b); push(a.x + (-a.tz) * off, a.z + a.tx * off); }
+      seg.a1 = arc; segs.push(seg); }
+    return { pts, segs, len: arc };
+  }
+  function giveRoute(c, fromPos){
+    const rt = buildRoute(c, fromPos ? c.d.x : undefined, fromPos ? c.d.z : undefined); if(rt.pts.length < 2) return false; c.rt = rt; const old = c.ap, m = c.m;
+    c.ap = PH.Traffic.create(rt.pts, c.seed, m); c.ap.L = PH.Traffic.lane(rt.pts, 0); c.ap.route = rt.pts; if(old){ c.ap.thr = old.thr; c.ap.brk = old.brk; c.ap.tm = old.tm; } PH.Traffic.attach(c.ap, c.d.x, c.d.z); c.k = 0; return true; }
+  /* where the car is on the road graph (edge, fractional sample, direction) from how far it has driven along its route */
+  function locate(c){
+    const rt = c.rt, ap = c.ap, rr = ap.L.len / Math.max(1, rt.len), raw = ap.d / Math.max(1e-6, rr); let k = c.k || 0; while(k < rt.segs.length - 1 && raw > rt.segs[k].a1 + 0.5) k++; if(k !== c.k){ const prev = rt.segs[c.k || 0]; c.k = k; const nd = prev ? (prev.it.next ? (prev.it.s1 === (prev.it.dir > 0 ? prev.it.e.n - 1 : 0) ? nodeAtEnd(R(), prev.it.e, prev.it.dir) : (() => { const l = MIDS.get(prev.it.e.id) || []; const m = l.find(q => Math.abs(q.s - prev.it.s1) < 0.6); return m ? m.nd : null; })()) : nodeAtEnd(R(), prev.it.e, prev.it.dir)) : null; c.inNode = nd; c.inDist = 0; }
+    const seg = rt.segs[k], it = seg.it, f = clamp((raw - seg.a0) / Math.max(0.5, seg.a1 - seg.a0), 0, 1); c.e = it.e; c.dir = it.dir; c.s = it.s0 + (it.s1 - it.s0) * f; c.seg = seg; c.lane = it.lane1;
+    const a = at(it.e, c.s); c._fx = a.tx * it.dir; c._fz = a.tz * it.dir; return seg; }
+  const ghostBody = (c, dAhead) => { const L = c.ap.L, d = clamp(c.ap.d + dAhead, 0, L.len), p = PH.Traffic.at(L, d); return { s: { x: p.x, z: p.z, yaw: yawOf(p.tx, p.tz), u: 0, v: 0, r: 0 }, hl: 0.5, hw: 1.6, ghost: true }; };
+  /* the junction rules for a physical car: returns the distance ahead (along its route) at which it must stop, or null */
+  function stopLine(c, occ, all){
+    const seg = c.seg, rt = c.rt, rr = c.ap.L.len / Math.max(1, rt.len), toEnd = (seg.a1 - c.ap.d / rr) * rr; if(toEnd > SEE + 6 || toEnd < -1) return null; const it = seg.it, Rr = R();
+    const nd = it.next ? (it.s1 === (it.dir > 0 ? it.e.n - 1 : 0) ? nodeAtEnd(Rr, it.e, it.dir) : ((MIDS.get(it.e.id) || []).find(q => Math.abs(q.s - it.s1) < 0.6) || {}).nd) : null; if(!nd || arms(Rr, nd) < 2) return null;
+    const role = it.s1 === (it.dir > 0 ? it.e.n - 1 : 0) ? 'end' : 'thru'; if(toEnd < JUNC_PAD - 3) return null;
+    if(arms(Rr, nd) >= 3){
+      if(role === 'end' && signalised(Rr, nd)){ const st = lightFor(nd, c._fx, c._fz), room = toEnd - JUNC_PAD, need = c.v * c.v / 9; if(st === 'R' || (st === 'Y' && need <= room + 1)) return Math.max(0, toEnd - JUNC_PAD); }
+      if(c.go > 0) return null; if(role === 'end' && mustYield(c, nd, role, toEnd, occ)) return Math.max(0, toEnd - JUNC_PAD);
+      if(role === 'thru' && it.next && it.next.turn < -0.35 && mustYield(c, nd, role, toEnd, occ)) return Math.max(0, toEnd - JUNC_PAD);
+      /* do not enter a road that is full */ if(toEnd < 18 && it.next){ const nx = it.next; for(const o of all){ if(o === c || o.e !== nx.e || o.dir !== nx.d) continue; if(Math.abs(o.s - nx.s) * SP < 11 && o.v < 2.5) return Math.max(0, toEnd - JUNC_PAD); } } }
+    return null; }
+  function spawnPhysical(c){
+    const m = PH.model(c.seed); if(!m) return false; c.m = m; const dir = c.dir, lane = c.lane, a = at(c.e, c.s);
+    c.plan = [planItem(R(), c.e, c.s, dir, lane, false)]; extendPlan(c, 380); const off = dir * laneOffAt(c.e, c.s, lane), x = a.x + (-a.tz) * off, z = a.z + a.tx * off, yaw = yawOf(a.tx * dir, a.tz * dir);
+    c.d = PH.Drive.car(m, { x, z, yaw }); c.d.y = a.h; c.d.u = Math.min(cruise(c.e.cls) * c.vm * 0.6, m.drive.top * 0.5); c.d.__life = true;
+    if(!giveRoute(c, false)) return false; c.x = x; c.z = z; c.y = a.h; c.yaw = yaw; c.v = c.d.u; c.m = m; c.wreck = 0; c.stillT = 0; locate(c); return true; }
+  function stepPhysical(c, dt, all, occ, px, pz, extra){
+    const d = c.d, ap = c.ap, D = d.D; c.x = d.x; c.z = d.z; c.y = d.y; c.yaw = d.yaw; c.v = Math.max(0, d.u); c.pitch = d.pitch; c.roll = d.roll;
+    if(c.inDist !== undefined && c.inNode){ c.inDist += c.v * dt; if(c.inDist > 11) c.inNode = null; } if(c.go > 0) c.go -= dt;
+    const seg = locate(c); ap.vc = Math.min(cruise(c.e.cls) * c.vm * (0.8 + 0.3 * ((c.seed % 97) / 97)), D.top * 0.8);
+    /* give-way / signal: a ghost stop line in front of this driver (and only this driver) */
+    const sl = (d.flip || c.wreck) ? null : stopLine(c, occ, all); const ghost = sl !== null ? ghostBody(c, sl) : null; if(sl !== null && c.v < 0.5){ c.hold = (c.hold || 0) + dt; if(c.hold > 7){ c.go = 5; c.hold = 0; } } else if(sl === null) c.hold = 0;
+    const bodies = []; for(const o of all){ if(o !== c) bodies.push(o.body); } for(const e of extra) bodies.push(e); if(ghost) bodies.push(ghost);
+    /* cheap ground for a car that is on its road: the road's own height under it + its slope (the terrain is levelled to the road, bridge decks ARE the road) — only a car that has left the road asks the terrain */
+    { const a = at(c.e, c.s), a1 = at(c.e, clamp(c.s + 1, 0, c.e.n - 1)), a0 = at(c.e, clamp(c.s - 1, 0, c.e.n - 1)), gr = (a1.h - a0.h) / (Math.max(1e-3, Math.abs(clamp(c.s + 1, 0, c.e.n - 1) - clamp(c.s - 1, 0, c.e.n - 1))) * SP), hw = a.hw + 1.6, ax = a.x, az = a.z, tx = a.tx, tz = a.tz, h0 = a.h - 0.02;
+      d.__gnd = (x, z) => { const dx = x - ax, dz = z - az, along = dx * tx + dz * tz, lat = Math.abs(-dx * tz + dz * tx); if(lat > hw || Math.abs(along) > 7) return NaN; return h0 + along * gr; }; }
+    const world = PH.world(d); d.bump = 0; const inp = PH.Traffic.control(ap, d, dt, PH.now ? PH.now() : simT, { bodies, stopAtEnd: false }); PH.Drive.stepCar(d, inp, dt, world);
+    if(d.flip > 0 || d.fl) c.wreck = (c.wreck || 0) + dt; if(c.v < 0.25) c.stillT = (c.stillT || 0) + dt; else c.stillT = 0;
+    /* keep ~380 m planned ahead: re-plan from where the car IS (the remaining roads are kept, new ones appended) */
+    if(ap.L.len - ap.d < 170 && !c.wreck){ const k = c.k || 0, keep = c.plan.slice(k), cur = keep[0]; cur.s0 = c.s; c.plan = keep; extendPlan(c, 420); giveRoute(c, true); locate(c); }
+  }
+
   /* ---------------------------------------------------------------- the public face ---------------------------------------------------------------- */
-  function step(dt, px, pz, pspeed){
+  let viewYaw = null;
+  /* is (x, z) inside the camera's view cone (+-62 deg of the way the player faces)? Cars are only created / removed OUT of it (or very far off), so nobody ever pops in or out in front of you */
+  const inCone = (x, z, px, pz) => viewYaw !== null && ((x - px) * Math.sin(viewYaw) - (z - pz) * Math.cos(viewYaw)) > 0.47 * Math.hypot(x - px, z - pz);
+  function step(dt, px, pz, pyaw){ viewYaw = typeof pyaw === 'number' && pyaw === pyaw && pyaw !== 0 ? pyaw : viewYaw;
     const Rr = R(); if(!Rr || !Rr.EDGES) return; dt = Math.min(dt, 0.1); tAcc += dt; simT += dt; refreshParked(px, pz);
     const dn = WB.density(px, pz), wantP = Math.round(10 + dn * 150), wantC = Math.round(5 + dn * 70);
     for(let i = peds.length - 1; i >= 0; i--){ const p = peds[i]; if(Math.hypot(p.x - px, p.z - pz) > 150) peds.splice(i, 1); }
-    for(let i = cars.length - 1; i >= 0; i--){ const c = cars[i]; if(Math.hypot(c.x - px, c.z - pz) > 215 || c.stuck > 30) cars.splice(i, 1); }
+    for(let i = cars.length - 1; i >= 0; i--){ const c = cars[i], dd = Math.hypot(c.x - px, c.z - pz); if(PH ? ((dd > 215 && (!inCone(c.x, c.z, px, pz) || dd > 330)) || (c.wreck > 25 && dd > 60 && !inCone(c.x, c.z, px, pz)) || (c.stillT > 60 && dd > 70 && !inCone(c.x, c.z, px, pz))) : (dd > 215 || c.stuck > 30)) cars.splice(i, 1); }
     for(let k = 0; k < 4 && peds.length < Math.min(70, wantP); k++) trySpawnPed(px, pz); for(let k = 0; k < 2 && cars.length < Math.min(34, wantC); k++) trySpawnCar(px, pz);
-    for(const p of peds) stepPed(p, dt, px, pz); topo(Rr); const occ = indexNodes(cars); for(const c of cars) stepCar(c, dt, cars, px, pz, occ); ccols = null;
+    for(const p of peds) stepPed(p, dt, px, pz); topo(Rr); const occ = indexNodes(cars);
+    if(PH){ const extra = PH.extra ? PH.extra() : []; for(const c of cars) stepPhysical(c, dt, cars, occ, px, pz, extra); } else for(const c of cars) stepCar(c, dt, cars, px, pz, occ); ccols = null;
   }
   function fill(px, pz, npcR, carR, putPerson, putCar){
     for(const p of peds){ const dx = p.x - px, dz = p.z - pz; if(dx * dx + dz * dz > npcR * npcR) continue; putPerson(p.x, p.y, p.z, p.yaw, p.ph, p.mv, pack(hsl(p.hue, 55, 52)), pack(hsl((p.hue * 7 + 40) % 360, 30, 24))); }
-    for(const c of cars){ const dx = c.x - px, dz = c.z - pz; if(dx * dx + dz * dz > carR * carR) continue; putCar(c.x, c.y, c.z, c.yaw, c.pitch, 0, c.seed); }
+    for(const c of cars){ const dx = c.x - px, dz = c.z - pz; if(dx * dx + dz * dz > carR * carR) continue; putCar(c.x, c.y, c.z, c.yaw, c.pitch, c.roll || 0, c.seed, c.d && PH && PH.pack ? PH.pack(c.d.ws || 0, c.d.sa || 0) : 0); }
     for(const c of parked){ const dx = c.x - px, dz = c.z - pz; if(dx * dx + dz * dz > carR * carR) continue; putCar(c.x, c.y, c.z, c.yaw, 0, 0, c.seed); }
   }
   /* stride-8 colliders (people on foot) for every car within 40 m of (px, pz) */
-  function cols(px, pz){ const out = []; const add = c => { if((c.x - px) ** 2 + (c.z - pz) ** 2 > 1600) return; out.push(0, c.x, c.z, CAR.hw + 0.1, CAR.hl + 0.1, Math.cos(c.yaw), Math.sin(c.yaw), c.y + 1.5); }; parked.forEach(add); cars.forEach(add); return Float32Array.from(out); }
+  function cols(px, pz){ const out = []; const add = c => { if((c.x - px) ** 2 + (c.z - pz) ** 2 > 1600) return; out.push(0, c.x, c.z, CAR.hw + 0.1, CAR.hl + 0.1, Math.cos(c.yaw), Math.sin(c.yaw), c.y + 1.5); }; parked.forEach(add); cars.forEach(c => { if((c.x - px) ** 2 + (c.z - pz) ** 2 > 1600) return; const D = c.m && c.m.drive; out.push(0, c.x, c.z, (D ? D.wid / 2 : CAR.hw) + 0.1, (D ? D.len / 2 : CAR.hl) + 0.1, Math.cos(c.yaw), Math.sin(c.yaw), c.y + 1.5); }); return Float32Array.from(out); }
   /* kinematic bodies (traffic.js shape) for the cars you drive: parked + moving cars within 60 m */
-  function bodies(px, pz){ const out = []; const add = (c, u) => { if((c.x - px) ** 2 + (c.z - pz) ** 2 > 3600) return; out.push({ s: { x: c.x, z: c.z, yaw: c.yaw, u: u || 0, v: 0, r: 0 }, hl: CAR.hl, hw: CAR.hw, fixed: true }); }; parked.forEach(c => add(c, 0)); cars.forEach(c => add(c, c.v)); return out; }
+  function bodies(px, pz){ const out = []; const add = (c, u) => { if((c.x - px) ** 2 + (c.z - pz) ** 2 > 3600) return; out.push({ s: { x: c.x, z: c.z, yaw: c.yaw, u: u || 0, v: 0, r: 0 }, hl: CAR.hl, hw: CAR.hw, fixed: true }); }; parked.forEach(c => add(c, 0)); cars.forEach(c => { if(c.d && c.body){ if((c.x - px) ** 2 + (c.z - pz) ** 2 <= 3600) out.push(c.body); } else add(c, c.v); }); return out; }          // physical traffic cars are DYNAMIC bodies (they take and give momentum); parked cars are fixed
   const mkCar = (e, s0, dir, lane, v) => { const a = at(e, s0); return { e, s: s0, dir, lane: lane || 0, v: v || 0, vm: 1, seed: 1, x: a.x, z: a.z, y: a.h, yaw: yawOf(a.tx * dir, a.tz * dir), pitch: 0, roll: 0, stuck: 0 }; };
   const reset = () => { peds.length = 0; cars.length = 0; parked = []; parkedAt = { x: 1e9, z: 1e9, rev: -1 }; };
-  return { _t: { signalised, lightFor, setT: v => { simT = v; }, laneFor, exits, nodeAtEnd, topo, mkCar, stepCar, indexNodes, at, yawOf }, step, fill, cols, bodies, reset, count: () => ({ peds: peds.length, cars: cars.length, parked: parked.length }), _peds: peds, _cars: cars, _parked: () => parked, seed: s => { seedN = s >>> 0; } };
+  return { attach, _t: { signalised, spawnPhysical, stepPhysical, planItem, extendPlan, buildRoute, giveRoute, locate, lightFor, setT: v => { simT = v; }, laneFor, exits, nodeAtEnd, topo, mkCar, stepCar, indexNodes, at, yawOf }, step, fill, cols, bodies, reset, count: () => ({ peds: peds.length, cars: cars.length, parked: parked.length }), _peds: peds, _cars: cars, _parked: () => parked, seed: s => { seedN = s >>> 0; } };
 });

@@ -67,7 +67,7 @@ uniform mat4 uVP; uniform float uTime, uTilt; out vec3 vN; out vec4 vC; out vec3
 vec3 unpackC(float p){ return vec3(floor(p / 65536.0), floor(mod(p, 65536.0) / 256.0), mod(p, 256.0)) / 255.0; }
 void main(){ vec3 p = aPos * iEx.x, n = aNrm; float fol = (aCol.a > 0.95 && aCol.a < 0.995) ? 1.0 : 0.0;
   p.x += fol * sin(uTime * 1.3 + iPos.x * 0.37 + iPos.z * 0.21) * 0.028 * p.y; p.z += fol * cos(uTime * 1.1 + iPos.z * 0.33) * 0.02 * p.y;
-  if(uTilt > 0.5){ float cp = cos(iEx.z), sp = sin(iEx.z), cr = cos(iEx.w), sr = sin(iEx.w); p.y -= 0.4; p = vec3(p.x * cr + p.y * sr, -p.x * sr + p.y * cr, p.z); n = vec3(n.x * cr + n.y * sr, -n.x * sr + n.y * cr, n.z); p = vec3(p.x, p.y * cp - p.z * sp, p.y * sp + p.z * cp); n = vec3(n.x, n.y * cp - n.z * sp, n.y * sp + n.z * cp); p.y += 0.4; }   // tilted props (NPC cars): iEx.z / iEx.w = pitch / roll, same signs as the vehicle actors
+  if(uTilt > 0.5){ float cp = cos(iEx.z), sp = sin(iEx.z), cr = cos(iEx.w), sr = sin(iEx.w); float pv = 0.4 * iEx.x; p.y -= pv; p = vec3(p.x * cr + p.y * sr, -p.x * sr + p.y * cr, p.z); n = vec3(n.x * cr + n.y * sr, -n.x * sr + n.y * cr, n.z); p = vec3(p.x, p.y * cp - p.z * sp, p.y * sp + p.z * cp); n = vec3(n.x, n.y * cp - n.z * sp, n.y * sp + n.z * cp); p.y += pv; }   // tilted props (NPC cars): iEx.z / iEx.w = pitch / roll, same signs as the vehicle actors
   float th = -iPos.w, ct = cos(th), st = sin(th); p = vec3(p.x * ct + p.z * st, p.y, -p.x * st + p.z * ct); n = vec3(n.x * ct + n.z * st, n.y, -n.x * st + n.z * ct);
   vN = n; vC = aCol; vT = unpackC(iEx.y); vWP = p + iPos.xyz; gl_Position = uVP * vec4(vWP, 1.0); }`;
   const PROP_FS = COMMON + `

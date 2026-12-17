@@ -61,7 +61,7 @@
     const f0 = Math.sin(s.yaw), f1 = -Math.cos(s.yaw), r0 = Math.cos(s.yaw), r1 = Math.sin(s.yaw);
     // steering lock: never more than the tyres can hold at this speed, and a lazy wheel at speed
     const au = Math.abs(s.u), dMax = Math.min(0.62 * D.turn ** 0.5, 1.25 * mu * s.W / Math.max(au * au, 4));
-    s.steer += (clamp(inp.steer || 0, -1, 1) - s.steer) * Math.min(1, dt * clamp(12.5 - m / 330, 5.5, 10)); const del = s.steer * dMax, cd = Math.cos(del), sd = Math.sin(del);
+    s.steer += (clamp(inp.steer || 0, -1, 1) - s.steer) * Math.min(1, dt * clamp(12.5 - m / 330, 5.5, 10)); const del = s.steer * dMax, cd = Math.cos(del), sd = Math.sin(del); s.sa = del;          // sa = front wheel angle (rad, + right) for the wheel animation
     // longitudinal: engine (power falls off towards top speed), brake, handbrake, rolling resistance
     let ax = 0, braking = 0;
     if(thr > 0.01){ if(s.u < -0.6) braking = Math.max(braking, thr); else ax += D.accel * 1.06 * (1 + 0.55 * bk) * thr * (1 - Math.min(1, (s.u / (D.top * 1.03 * (1 + 0.16 * bk) * (1 - 0.28 * ty))) ** 2)); }
@@ -83,6 +83,7 @@
     s.ax += (du - s.ax) * Math.min(1, dt * 12); s.ay += (dv + s.u * s.r - s.ay) * Math.min(1, dt * 12);
     s.u += du * dt; s.v += dv * dt; s.r += dr * dt; s.r *= 1 - Math.min(0.5, 0.35 * dt);   // a little yaw damping
     if(Math.abs(s.u) < 0.02 && !thr && Math.abs(s.v) < 0.05){ s.u = 0; s.v = 0; s.r *= 0.9; }
+    s.ws = ((s.ws || 0) + s.u * dt / (D.len * 0.118)) % TAU;                         // rolling angle of the wheels (tyre radius ~ 0.118 x the car's length), for the wheel animation
     s.yaw = wrapA(s.yaw + s.r * dt); const c0 = Math.sin(s.yaw), c1 = -Math.cos(s.yaw), d0 = Math.cos(s.yaw), d1 = Math.sin(s.yaw);
     s.x += (s.u * c0 + s.v * d0) * dt; s.z += (s.u * c1 + s.v * d1) * dt;
     // the world pushes back: bumpers are inelastic, the car loses its speed into the wall and scrubs yaw

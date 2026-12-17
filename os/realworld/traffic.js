@@ -12,6 +12,7 @@
  *                        of the lane + a small human wobble. Parked cars at the kerb are passed with a sideways shift; a car stuck behind something for a while pulls out round it.
  *   collideCars(bodies)  rigid-body collisions between ANY set of cars (NPC, cops, you, other players): position correction + impulses with yaw torque, so cars shove each other
  *                        and spin, and the one that is hit gets `s.bump` (speed of the impact) for damage / camera shake.
+ *   (a body with `ghost: true` is a virtual stop line / give-way line put in a driver's way by westlife.js: it is obeyed like a stopped car but never "pulled out round")
  *   boxes(bodies, out)   the same cars as stride-8 colliders for people on foot (phys.js format).
  *
  * CONVENTIONS (as everywhere in the engine): x east, z south, yaw 0 faces −z, forward = (sin yaw, −cos yaw), right = (cos yaw, sin yaw); a positive lane offset is to the RIGHT of the direction of travel.
@@ -136,7 +137,7 @@
     let aDes = clamp(aFree + aInt, -D.brake * 0.92, ap.a * 1.15); ap.aDes = aDes;
     // blocked for a while by a car that is not moving: pull out round it (if nothing is coming); cars that are stuck without a reason back up and try again
     if(v < 0.4 && gap < 7 && toEnd > 6){ ap.blocked += dt; ap.wait += dt; } else { ap.blocked = Math.max(0, ap.blocked - dt * 2); if(v > 2) ap.wait = 0; }
-    if(ap.blocked > 6 && ap.blockedBy && Math.abs(ap.blockedBy.s.u || 0) < 0.6 && !ap.detour && (ap.behind || 1e9) > 12){ ap.detour = 13; ap.blocked = 0; ap.detourT = ap.tm; ap.rev = 3.6; ap.revSteer = 0; }   // back up a little for room, then pull out round it
+    if(ap.blocked > 6 && ap.blockedBy && !ap.blockedBy.ghost && Math.abs(ap.blockedBy.s.u || 0) < 0.6 && !ap.detour && (ap.behind || 1e9) > 12){ ap.detour = 13; ap.blocked = 0; ap.detourT = ap.tm; ap.rev = 3.6; ap.revSteer = 0; }   // back up a little for room, then pull out round it
     if(ap.detour > 0){ ap.detour -= dt; if(ap.detour <= 0) ap.detour = 0; }
     if(Math.abs(s.u) < 0.35 && aDes > 0.35 && gap > 4){ ap.stuck += dt; } else ap.stuck = Math.max(0, ap.stuck - dt);
     if(ap.rev > 0){ ap.rev -= dt; return { thr: -1, steer: ap.revSteer, brake: 0, hand: 0 }; }
