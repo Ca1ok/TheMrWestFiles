@@ -17,7 +17,7 @@
     if(h < SEA + 0.12){                                                                   // water: shallow = pale, deep = dark; a bridge deck over it is still a road (below)
       let c = mixc(SHALLOW, DEEP, clamp((SEA - h) / 9, 0, 1)); if(R){ const cr = R.corridor(x, z, false); if(cr && cr.br && cr.d <= cr.hw + 0.4) return cr.cls >= 4 ? FREEWAY : BRIDGE; } return c; }
     const hx = T.land(x + 4, z), hz = T.land(x, z + 4), gx = (hx - h) / 4, gz = (hz - h) / 4, slope = Math.hypot(gx, gz), shadeK = clamp(1 - (gx + gz) * 0.55, 0.62, 1.32);        // light from the north-west
-    let c; if(h < 2.4) c = SAND; else if(h < 40) c = mixc(GRASS, FOREST, clamp((h - 6) / 34, 0, 1) * 0.55); else if(h < 130) c = mixc(HILL, FOREST, 0.35); else c = mixc(HILL, h > 260 ? SNOW : ROCK, clamp((h - 130) / 90, 0, 1));
+    let c; if(T.veg ? T.veg.beach(x, z) : h < 2.4) c = SAND; else if(h < 40) c = mixc(GRASS, FOREST, clamp((h - 6) / 34, 0, 1) * 0.55); else if(h < 130) c = mixc(HILL, FOREST, 0.35); else c = mixc(HILL, h > 260 && !T.beta ? SNOW : ROCK, clamp((h - 130) / 90, 0, 1));
     if(slope > 0.45) c = mixc(c, ROCK, clamp((slope - 0.45) / 0.5, 0, 0.85));
     c = [c[0] * shadeK, c[1] * shadeK, c[2] * shadeK];
     if(WB){ const u = WB.urbanAmt(x, z); if(u > 0.05) c = mixc(c, URBAN, clamp(u * 0.9, 0, 0.9)); }

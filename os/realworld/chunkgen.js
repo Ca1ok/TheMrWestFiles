@@ -9,7 +9,7 @@
  * Colliders (stride 8): [type 0=box 1=circle, x, z, halfW|radius, halfD, cos, sin, top y]. Doors: { k:'house'|'poi', id, x, z, nx, nz, y }. */
 (function(root, factory){ if(typeof module === 'object' && module.exports) module.exports = factory(require('../lib/worldgen.js'), require('../lib/buildgen.js'), require('./terrain.js'), require('./mesh.js'), require('./layout.js')); else root.RWChunk = factory(root.WorldGen, root.BuildGen, root.RWTerrain, root.RWMesh, root.RWLayout); })(typeof self !== 'undefined' ? self : this, function(G, BG, T, M, L){
   const CH = 128, { MB, rgb, shade, mix, GLOW } = M, f01 = G.f01, h32 = G.h32, sm = T.sm;
-  const KIND = { tree: 0, lamp: 1, bench: 2, pine: 3, palm: 4, bush: 5, rock: 6, spire: 7, flowers: 8, hydrant: 9, bin: 10, mailbox: 11, sign: 12, busstop: 13, boat: 14 };   // = Props.KINDS order
+  const KIND = { tree: 0, lamp: 1, bench: 2, pine: 3, palm: 4, bush: 5, rock: 6, spire: 7, flowers: 8, hydrant: 9, bin: 10, mailbox: 11, sign: 12, busstop: 13, boat: 14, oak: 15, palm2: 16, hedge: 17, grass: 18, signal: 19, lens: 20 };   // = Props.KINDS order
   const RAISE = [0.07, 0.13, 0.32, 0.8, 0.9], SK = [2, 4, 7, 12, 14], RES = [32, 16, 8, 4, 4];   // LOD 4 = the MAP level: every road and building as a plain shape, flat colours, used only by the map view
   const C = { asphalt: [58, 60, 66], taxi: [78, 80, 86], hwy: [70, 72, 78], kerb: [172, 170, 162], mark: [228, 222, 190], plaza: [186, 178, 164], park: [88, 158, 70], pad: [150, 148, 142], water: [76, 150, 190], bark: [96, 70, 48], lamp: [70, 74, 82], lampGlow: [255, 224, 160],
     leaf: [[70, 130, 62], [88, 148, 66], [58, 112, 70], [104, 150, 58], [150, 130, 52]], grass: [98, 150, 76], dry: [136, 150, 84], urban: [152, 152, 148], forest: [58, 106, 54], alpine: [112, 140, 84], rock: [124, 119, 112], rock2: [92, 88, 87], scree: [150, 143, 132], snow: [206, 214, 226], sand: [216, 199, 153], wet: [170, 156, 118], shallow: [86, 184, 190], deep: [16, 70, 126] };
@@ -17,13 +17,14 @@
   /* BETA map only: the building kit (westbuild.js + westkit.js, loaded after this file in the worker / page; see their headers) */
   const GLB = typeof self !== 'undefined' ? self : globalThis; let WKIT;
   const wkit = () => { if(WKIT !== undefined) return WKIT; try{ WKIT = (T.beta && (GLB.RWWestKit || (typeof module === 'object' && module.exports ? require('./westkit.js') : null))) || null; }catch(e){ WKIT = null; } return WKIT; };
+  let FLORA; const wflora = () => { if(FLORA !== undefined) return FLORA; try{ FLORA = (T.beta && (GLB.RWWestFlora || (typeof module === 'object' && module.exports ? require('./westflora.js') : null))) || null; }catch(e){ FLORA = null; } return FLORA; };
   const wbld = () => { const k = wkit(); return k ? (GLB.RWWestBuild || require('./westbuild.js')) : null; };
 
   /* ---------------- ground ---------------- */
   /* h = ground height, ny = the surface normal's y (1 flat … 0 vertical): forests stop at the tree line (~60-105 m up) and on steep faces */
   const built = (x, z) => T.beta ? 0 : L.builtAt(x, z);       // the empty Westnida map has no built-up land
   function noTree(x, z){ const R = T.roadsMod && T.roadsMod(), c = R && R.corridor(x, z, true); return !!(c && c.d < c.hw + 4); }
-  function forestAmt(x, z, b, h, ny){ let f = sm(0.5, 0.7, T.vn(x / 70 + 40, z / 70 + 13)) * (1 - sm(0.04, 0.3, b)); if(h !== undefined) f *= (1 - sm(55, 105, h)) * sm(0.62, 0.82, ny === undefined ? 1 : ny); return f; }
+  function forestAmt(x, z, b, h, ny){ if(T.veg) return Math.min(1, T.veg.density(x, z) / 40); let f = sm(0.5, 0.7, T.vn(x / 70 + 40, z / 70 + 13)) * (1 - sm(0.04, 0.3, b)); if(h !== undefined) f *= (1 - sm(55, 105, h)) * sm(0.62, 0.82, ny === undefined ? 1 : ny); return f; }
   function groundColor(x, z, b, h, ny, lr){
     if(lr !== undefined && lr < 5 && T.onPier(x, z)) return shade([158, 120, 82], 0.9 + 0.12 * (Math.floor(z * 1.6) % 2));                                       // the pier's boards
     if(lr !== undefined && lr < 0.12){ const dd = Math.max(0, -lr); return mix(C.shallow, C.deep, Math.min(1, Math.pow(sm(0, 34, dd), 0.8))); }        // the sea: colour by depth (the surface itself is the flat plane at sea level)
@@ -37,9 +38,9 @@
       c = mix(c, C.alpine, sm(28, 75, hn) * 0.75 * (1 - fa));
       const rock = Math.max(sm(78, 138, hn), 1 - sm(0.66, 0.9, y)), rn = T.vn(x / 11 + 6, z / 11 + 2);
       if(rock > 0.01){ c = mix(c, mix(C.rock, C.rock2, sm(0.35, 0.8, rn)), Math.min(1, rock)); if(y > 0.75 && y < 0.93) c = mix(c, C.scree, 0.35 * rn); k = 0.86 + 0.2 * n1 + 0.1 * rn; }
-      const line = 150 + 34 * (T.vn(x / 85 + 1, z / 85 + 14) - 0.5), snow = sm(line, line + 30, hn) * sm(0.5, 0.78, y); if(snow > 0.01){ c = mix(c, C.snow, snow); k = (0.86 + 0.14 * n1 + 0.04 * n2) * (0.93 + 0.1 * T.vn(x / 2.5 + 4, z / 7 + 1)); }   // wind-sculpted ripples
+      const line = 150 + 34 * (T.vn(x / 85 + 1, z / 85 + 14) - 0.5), snow = T.beta ? 0 : sm(line, line + 30, hn) * sm(0.5, 0.78, y); if(snow > 0.01){ c = mix(c, C.snow, snow); k = (0.86 + 0.14 * n1 + 0.04 * n2) * (0.93 + 0.1 * T.vn(x / 2.5 + 4, z / 7 + 1)); }   // wind-sculpted ripples
     }
-    if(lr !== undefined && lr < 5){ const sand = 1 - sm(1.4, 5, lr); c = mix(c, lr < 0.9 ? C.wet : C.sand, sand); k = lr < 0.9 ? 0.86 : 0.94 + 0.08 * n2; }   // beach: wet sand at the waterline, dry sand above
+    if(lr !== undefined && (T.veg ? (lr < 0.9 || T.veg.beach(x, z)) : lr < 5)){ const sand = T.veg ? 1 : 1 - sm(1.4, 5, lr); c = mix(c, lr < 0.9 ? C.wet : C.sand, sand); k = lr < 0.9 ? 0.86 : 0.94 + 0.08 * n2; }   // beach: wet sand at the waterline, dry sand above
     if(T.beta && T.roadsMod){ const R = T.roadsMod(), rc = R && R.corridor(x, z, true); if(rc && rc.d < rc.hw + 4){ c = mix(c, [112, 106, 94], 0.85 * (1 - sm(rc.hw, rc.hw + 4, rc.d))); k = 0.95; } }       // gravel verge along every road
     return shade(c, k);
   }
@@ -304,20 +305,36 @@
         if(q < 0.12) ex.put(KIND.hydrant, l[0] + ox, l[1] + oz, 1, 0, 0, 0.18, 0.7); else if(q < 0.22) ex.put(KIND.bin, l[0] - ox, l[1] - oz, 1, 0, (l[2] || 0) + 0.5, 0.3, 1); else if(q < 0.29) ex.put(KIND.mailbox, l[0] + ox, l[1] + oz, 1, 0, l[2] || 0, 0.2, 1.3); else if(q < 0.35) ex.put(KIND.sign, l[0] - ox, l[1] - oz, 1, 0, l[2] || 0, 0.1, 2.7); else if(q < 0.38) ex.put(KIND.busstop, l[0] + ox * 2.2, l[1] + oz * 2.2, 1, 0, (l[2] || 0) + 1.5708, 0, 0); });
       b.benches.forEach(q => { if(inC(q[0], q[1])) ex.bench(q[0], q[1], q[2]); });
     });
-    if(T.beta){ const WK = wkit(); if(WK) WK.chunk(mb, x0, z0, lod, cols, stats); }     // Westnida: the reference map's real buildings (height / style from density, front turned to the nearest street)
+    if(T.beta){ const WK = wkit(); if(WK) WK.chunk(mb, x0, z0, lod, cols, stats); }
+    if(T.beta){ const FL = wflora(); if(FL) FL.chunk(ex, KIND, x0, z0, lod); }          // Westnida's streets, yards and junction signals (westflora.js)     // Westnida: the reference map's real buildings (height / style from density, front turned to the nearest street)
     // wild trees outside the built-up area (never inside the city: the plateau and its streets end well before)
     /* THE WILD: every 16 m a jittered sample decides what grows / lies there by altitude, slope and the coast —
      *   beach: palms · lowland meadow: broadleaf woods, shrubs, flowers, the odd rock · foothills: conifer forest + boulders · bare mountain: rocks and crags · steep faces: rock · shallows: moored boats */
-    const WB = T.beta ? wbld() : null;
+    const WB = T.beta ? wbld() : null, WFL = T.beta ? wflora() : null;
     if(lod <= 1) for(let i = 0; i < 8; i++) for(let j = 0; j < 8; j++){
-      const x = x0 + i * 16 + f01(cx * 8 + i, cz * 8 + j) * 14, z = z0 + j * 16 + f01(cz * 8 + j, cx * 8 + i + 99) * 14, bl = T.beta ? 0 : built(x, z); if(bl > 0.12 || (T.beta && (noTree(x, z) || (WB && WB.inside(x, z, 3.5)))) || (T.rwy && (rw => rw && x > rw.x0 - 70 && x < rw.x1 + 70 && Math.abs(z - rw.z) < rw.hw + 45)(T.rwy()))) continue;
+      const x = x0 + i * 16 + f01(cx * 8 + i, cz * 8 + j) * 14, z = z0 + j * 16 + f01(cz * 8 + j, cx * 8 + i + 99) * 14, bl = T.beta ? 0 : built(x, z); if(bl > 0.12 || (T.beta && (noTree(x, z) || (WB && (WB.inside(x, z, 3.5) || WB.clearance(x, z) < 1.2)) || (WFL && WFL.nearDrive(x, z, 2.2)))) || (T.rwy && (rw => rw && x > rw.x0 - 70 && x < rw.x1 + 70 && Math.abs(z - rw.z) < rw.hw + 45)(T.rwy()))) continue;
       const th = T.land(x, z), r = f01(cx * 8 + i + 400, cz * 8 + j), r2 = f01(cx * 8 + i + 900, cz * 8 + j + 7), sd = f01(i * 13 + cx, j * 7 + cz); if(th < 0.15){ if(th < -2.5 && th > -12 && r2 < 0.012 && lod === 0) ex.put(KIND.boat, x, z, 1, sd, f01(i, j) * 6.28, 0, 0); continue; }
       const tn = 1 / Math.hypot(1, T.slope(x, z)), fa = forestAmt(x, z, bl, th, tn), yaw = f01(i + 7, j + cz) * 6.28;
-      if(th < 3.6){ if(r < 0.07) ex.put(KIND.palm, x, z, 0.8 + f01(i, j + cx) * 0.5, sd, yaw, 0.3, 7); else if(r2 < 0.02) ex.put(KIND.rock, x, z, 0.5 + f01(j, i) * 0.6, sd, yaw, 0.7, 1); continue; }
+      if(T.veg ? T.veg.beach(x, z) : th < 3.6){ if(!T.veg && r < 0.07) ex.put(r2 < 0.3 ? KIND.palm2 : KIND.palm, x, z, 0.8 + f01(i, j + cx) * 0.5, sd, yaw, 0.3, 7); else if(r2 < 0.02) ex.put(KIND.rock, x, z, 0.5 + f01(j, i) * 0.6, sd, yaw, 0.7, 1); continue; }
       if(tn < 0.8 || th > 108){ if(r < (th > 108 ? 0.05 : 0.09)) ex.put(r2 < 0.28 && th > 70 ? KIND.spire : KIND.rock, x, z, (r2 < 0.28 && th > 70 ? 0.7 : 0.9) + f01(j, i + cz) * 1.4, sd, yaw, 0.75, 1.1); continue; }
-      const alt = sm(45, 95, th), want = (0.06 + fa * 0.6) * (1 - sm(55, 108, th));
-      if(r < want){ if(alt > 0.15 && f01(i * 3 + 5, j + cx) < alt + 0.25) ex.put(KIND.pine, x, z, 0.85 + f01(i, j + cx) * 0.7, sd, yaw, 0.32, 7); else ex.tree(x, z, 0.8 + f01(i, j + cx) * 0.7, i * 8 + j); }
-      else if(lod === 0){ if(r2 < 0.10 + 0.12 * fa) ex.put(KIND.bush, x, z, 0.7 + f01(j, i + 3) * 0.8, sd, yaw, 0.35, 1); else if(r2 < 0.16 + 0.12 * fa && th < 60) ex.put(KIND.flowers, x, z, 0.9 + f01(i + 2, j) * 0.5, sd, yaw, 0, 0); else if(r2 < 0.185 + 0.12 * fa && (tn < 0.93 || alt > 0.3)) ex.put(KIND.rock, x, z, 0.5 + f01(j + 1, i) * 0.9, sd, yaw, 0.7, 1); }
+      const alt = sm(45, 95, th), want = T.veg ? 0 : (0.06 + fa * 0.6) * (1 - sm(55, 108, th));
+      if(r < want){ if(alt > 0.15 && f01(i * 3 + 5, j + cx) < alt + 0.25) ex.put(KIND.pine, x, z, 0.85 + f01(i, j + cx) * 0.7, sd, yaw, 0.32, 7); else if(f01(i * 5 + 1, j + cz * 3) < 0.32) ex.put(KIND.oak, x, z, 0.8 + f01(i, j + cx) * 0.6, sd, yaw, 0.35, 7); else ex.tree(x, z, 0.8 + f01(i, j + cx) * 0.7, i * 8 + j); if(lod === 0) for(let g = 0; g < 3; g++) if(f01(i * 7 + g, j + cx * 5) < 0.6) ex.put(KIND.grass, x + (f01(g, i + j) - 0.5) * 7, z + (f01(j, g + i) - 0.5) * 7, 1.5 + f01(g + 2, i) * 0.8, sd, yaw + g, 0, 0); }
+      else if(lod === 0){ if(r2 > 0.5 && r2 < 0.5 + 0.22 * (1 - fa) && th < 70) { for(let g = 0; g < 4; g++) ex.put(KIND.grass, x + (f01(g, i) - 0.5) * 6, z + (f01(j, g) - 0.5) * 6, 1.6 + f01(g, j) * 0.8, sd, yaw + g, 0, 0); } if(r2 < 0.10 + 0.12 * fa) ex.put(KIND.bush, x, z, 0.7 + f01(j, i + 3) * 0.8, sd, yaw, 0.35, 1); else if(r2 < 0.16 + 0.12 * fa && th < 60) ex.put(KIND.flowers, x, z, 0.9 + f01(i + 2, j) * 0.5, sd, yaw, 0, 0); else if(r2 < 0.185 + 0.12 * fa && (tn < 0.93 || alt > 0.3)) ex.put(KIND.rock, x, z, 0.5 + f01(j + 1, i) * 0.9, sd, yaw, 0.7, 1); }
+    }
+    if(T.veg && lod <= 1){          // Westnida: trees where the export's density map puts them (palm share + canopy height), then its individual plants
+      const V = T.veg, free = (x, z, pad) => T.land(x, z) > 0.4 && !noTree(x, z) && !(WB && (WB.inside(x, z, pad) || WB.clearance(x, z) < 1.2)) && !(WFL && WFL.nearDrive(x, z, 2.2));
+      for(let i = 0; i < 8; i++) for(let j = 0; j < 8; j++){
+        const bx = x0 + i * 16, bz = z0 + j * 16, n = Math.min(6, Math.floor(V.density(bx + 8, bz + 8) * 0.0256 + f01(cx * 8 + i + 51, cz * 8 + j)));
+        for(let q = 0; q < n; q++){ const x = bx + f01(cx * 8 + i + q * 17, cz * 8 + j) * 16, z = bz + f01(cz * 8 + j + q * 29, cx * 8 + i) * 16; if(!free(x, z, 3.5)) continue;
+          const ch = V.canopy(x, z), k = ch ? clamp(ch / 9, 0.6, 1.9) : 0.8 + f01(i + q, j + cx) * 0.6, sd = f01(i * 13 + q + cx, j * 7 + cz), yaw = sd * 6.28;
+          if(f01(i * 5 + q, j + cz * 3) * 255 < V.palm(x, z)) ex.put(sd < 0.4 ? KIND.palm2 : KIND.palm, x, z, k, sd, yaw, 0.3, 7); else if(sd < 0.3) ex.put(KIND.oak, x, z, k, sd, yaw, 0.35, 7); else ex.tree(x, z, k, i * 8 + j + q); }
+      }
+      for(const p of V.plants(x0, z0, CH)){ const x = p[0], z = p[1], t = p[2], h = p[3]; if(!free(x, z, 0.3)) continue; const sd = f01(Math.round(x * 2), Math.round(z * 2)), yaw = sd * 6.28;
+        if(t === 3){ if(lod === 0) ex.put(KIND.grass, x, z, clamp(h * 2.5, 0.8, 2.4), sd, yaw, 0, 0); }
+        else if(t === 1 && h > 2) ex.put(KIND.palm, x, z, clamp(h / 7, 0.4, 1.4), sd, yaw, 0.3, 7);
+        else if(t === 2 && h > 2) ex.put(KIND.pine, x, z, clamp(h / 8, 0.4, 1.6), sd, yaw, 0.32, 7);
+        else if(t === 4 && h > 2.5) ex.tree(x, z, clamp(h / 7, 0.5, 1.6), Math.round(sd * 63));
+        else if(lod === 0) ex.put(KIND.bush, x, z, clamp(h, 0.4, 2.2), sd, yaw, h > 1 ? 0.35 : 0, h > 1 ? 1 : 0); }
     }
     /* LANDMARKS: the pier's railings, the lighthouse, the radio mast and the foothill cabins are built into the chunk that holds their anchor point */
     { const WOOD = '#6a4c32', P = T.pier();

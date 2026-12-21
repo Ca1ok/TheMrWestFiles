@@ -9,7 +9,7 @@
     const mixc = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k], smt = T.sm;
     const col = (x, z, h, sl) => { if(h < 0.15) return [24, 104, 150]; const nn = T.vn(x / 150 + 3, z / 150 + 8); let c = mixc([88, 138, 62], [152, 142, 96], smt(0.45, 0.85, nn));
       c = mixc(c, [50, 96, 52], 0.55 * smt(0.45, 0.7, T.vn(x / 260 + 40, z / 260 + 13)) * (1 - smt(40, 100, h))); c = mixc(c, [112, 118, 92], smt(30, 75, h) * 0.7); c = mixc(c, [124, 114, 104], Math.max(smt(80, 130, h), smt(0.5, 0.9, sl)));
-      c = mixc(c, [236, 239, 243], smt(150, 175, h) * smt(0.3, 0.7, 1 - sl)); if(h < 3.4) c = mixc(c, [214, 198, 150], 1 - smt(1.4, 3.4, h)); return c; };
+      if(T.veg){ c = mixc(c, [50, 96, 52], 0.8 * Math.min(1, T.veg.density(x, z) / 40)); if(T.veg.beach(x, z)) c = [214, 198, 150]; } else { c = mixc(c, [236, 239, 243], smt(150, 175, h) * smt(0.3, 0.7, 1 - sl)); if(h < 3.4) c = mixc(c, [214, 198, 150], 1 - smt(1.4, 3.4, h)); } return c; };
     let j = 0; const R = T.roadsMod && T.roadsMod();
     function slice(){
       const t0 = performance.now();

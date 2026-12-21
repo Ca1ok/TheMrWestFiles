@@ -46,27 +46,12 @@
     return h;
   }
 
-  /* ---------- BETA MAP: Westnida (admin-only; westnida-data.js, built by tools/westnida from the high-resolution reference map) ----------
+  /* ---------- BETA MAP: Westnida (admin-only; westnida-terrain.js, baked from the owner's world export by tools/westnida/import_terrain.py) ----------
    * Same pure-function contract as the old island; only the ground differs. Off unless RW_BETA is set before this file loads (boot.js / worker.js do that for an administrator who switched the beta map on).
-   * Ground = the data grid (elevation E estimated from the map's hill-shading, signed distance to the open sea sd, lake bits lk) with a ragged coast and fine noise; then levelled along the roads. */
+   * Ground = the export's heightmap + synthetic water depth; then levelled along the roads. */
   const GL = typeof self !== 'undefined' ? self : globalThis, LD = (GL.RW_BETA && GL.RWWestnida && GL.RWWestnida.on) ? GL.RWWestnida : (typeof module === 'object' && module.exports && GL.RW_BETA ? (() => { try{ return require('./westnida-data.js'); }catch(e){ return null; } })() : null);
-  const ssm = t => t * t * (3 - 2 * t);
-  function gridAt(arr, x, z, scale, bias){                                                            // C1 (smoothstep) bilinear sample of a grid in world metres
-    const gx = (x - LD.ox) / LD.cell, gz = (z - LD.oz) / LD.cell, i = Math.floor(gx), j = Math.floor(gz), fx = ssm(gx - i), fz = ssm(gz - j);
-    const at = (a, b) => { a = a < 0 ? 0 : a >= LD.nx ? LD.nx - 1 : a; b = b < 0 ? 0 : b >= LD.nz ? LD.nz - 1 : b; return arr[b * LD.nx + a]; };
-    return ((at(i, j) * (1 - fx) + at(i + 1, j) * fx) * (1 - fz) + (at(i, j + 1) * (1 - fx) + at(i + 1, j + 1) * fx) * fz - bias) * scale;
-  }
-  const isLake = (x, z) => { const i = Math.round((x - LD.ox) / LD.cell), j = Math.round((z - LD.oz) / LD.cell); if(i < 0 || j < 0 || i >= LD.nx || j >= LD.nz) return false; const k = j * LD.nx + i; return ((LD.lk[k >> 3] >> (7 - (k & 7))) & 1) === 1; };
-  function coastD(x, z){                                                                              // signed metres to the open sea (+ inland), with a ragged edge
-    const wx = x + 14 * (vn(x / 61 + 3, z / 61 + 8) - 0.5) * 2, wz = z + 14 * (vn(x / 61 + 14, z / 61 + 1) - 0.5) * 2; return gridAt(LD.sd, wx, wz, 8, 128);
-  }
-  function landBetaRaw(x, z){
-    const d = coastD(x, z);
-    if(d <= 0) return -60 * sm(0, 380, -d) * (0.6 + 0.4 * vn(x / 300 + 1, z / 300 + 5)) - 1.2 * sm(0, 24, -d);
-    if(isLake(x, z)) return -(1.6 + 3.5 * vn(x / 90 + 2, z / 90 + 4));
-    const E = gridAt(LD.E, x, z, 0.1, 0), amp = Math.min(3.2, 0.5 + 0.02 * E), h = E + amp * ((vn(x / 55 + 4, z / 55 + 2) - 0.5) * 1.6 + (vn(x / 17 + 8, z / 17 + 1) - 0.5) * 0.7) * sm(6, 40, d);
-    return Math.max(h, 0.05 + 12 * Math.pow(sm(0, 150, d), 1.1) * 0.25);
-  }
+  const TD = !LD ? null : (GL.RWWestnidaT || (typeof module === 'object' && module.exports ? require('./westnida-terrain.js') : null));          // the export's real ground + vegetation (1:1)
+  function landBetaRaw(x, z){ const h = TD.height(x, z); return h > 1 ? h + 0.3 * ((vn(x / 17 + 8, z / 17 + 1) - 0.5) * 2) : h; }
   /* the road network levels the ground along itself (cut and fill) so every road sits on a proper platform; bridges and open water are left alone */
   let RDM;
   function roadsMod(){ if(RDM !== undefined) return RDM; RDM = null; try{ RDM = GL.RWRoads || (typeof module === 'object' && module.exports ? require('./roads.js') : null); }catch(e){ RDM = null; } if(RDM && RDM.init) RDM.init(landBetaRaw); return RDM; }
@@ -87,12 +72,12 @@
   /* where a player appears: on the lowland road nearest the middle of the big city on the east side, facing along it */
   let SPN = null;
   function spawn(){
-    if(SPN) return SPN; const R = roadsMod(); let best = null, bd = 1e12; const TX = 1500, TZ = 700;
-    if(R && R.EDGES) R.EDGES.forEach(e => { if(e.w < 11) return; for(let i = 2; i < e.n - 2; i++){ if(e.BR[i]) continue; const h = e.H[i]; if(h < 2 || h > 60) continue; const d = Math.hypot(e.X[i] - TX, e.Z[i] - TZ); if(d < bd){ bd = d; best = { e, i }; } } });
-    if(best){ const e = best.e, k = best.i; SPN = { x: e.X[k] + e.TZ[k] * (e.hw * 0.5), z: e.Z[k] - e.TX[k] * (e.hw * 0.5), yaw: Math.atan2(e.TX[k], -e.TZ[k]) }; } else SPN = { x: 0, z: 0, yaw: 0 };
+    if(SPN) return SPN; const R = roadsMod(); let best = null, bd = 1e12; const TX = -2280, TZ = -370;
+    if(R && R.EDGES) R.EDGES.forEach(e => { if(e.w < 11) return; for(let i = 2; i < e.n - 2; i++){ if(e.BR[i]) continue; const h = e.H[i]; if(h < 1 || h > 60) continue; const d = Math.hypot(e.X[i] - TX, e.Z[i] - TZ); if(d < bd){ bd = d; best = { e, i }; } } });
+    if(best){ const e = best.e, k = best.i; SPN = { x: e.X[k] + e.TZ[k] * (e.hw * 0.5), z: e.Z[k] - e.TX[k] * (e.hw * 0.5), yaw: Math.atan2(e.TX[k], -e.TZ[k]) }; } else { SPN = { x: TX, z: TZ, yaw: 0 }; out: for(let r = 0; r < 3000; r += 20) for(let a = 0; a < 6.28; a += 0.25){ const x = TX + Math.cos(a) * r, z = TZ + Math.sin(a) * r; if(landBetaRaw(x, z) > 1.5 && landBetaRaw(x + 12, z) > 1.5 && landBetaRaw(x, z + 12) > 1.5){ SPN = { x, z, yaw: 0 }; break out; } } }          // no roads yet: the nearest dry ground
     return SPN;
   }
-  const field = LD ? ((x, z) => Math.max(-0.14, Math.min(0.56, coastD(x, z) / 3500))) : fieldOld, landRaw = LD ? landBeta : landOld, BETA = !!LD;
+  const field = LD ? ((x, z) => Math.max(-0.14, Math.min(0.56, TD.height(x, z) * 10 / 3500))) : fieldOld, landRaw = LD ? landBeta : landOld, BETA = !!LD;
   /* THE PIER: a wooden pier runs out from the beach south of downtown (walkable: it is part of the ground, 0.9 m above the sea). Found once by scanning for the shore at x = 300. */
   let PIER = null;
   function pier(){ if(!PIER){ let z = 200; while(landRaw(300, z) > 0.2 && z < 3200) z += 2; PIER = { x0: 295, x1: 305, z0: z - 18, z1: z + 64, cx: 300, shore: z }; } return PIER; }
@@ -116,5 +101,5 @@
     let n = 0; for(let k = 0; k < 4000 && n < 9; k++){ const x = -2000 + hh(k, 77) * 4000, z = -1900 + hh(k, 91) * 1900, h = landRaw(x, z); if(h < 26 || h > 80 || slope(x, z) > 0.07) continue; if(LM.some(m => m.type === 'cabin' && Math.hypot(m.x - x, m.z - z) < 90)) continue; LM.push({ type: 'cabin', x, z, y: h, yaw: Math.PI / 4 }); n++; }
     return LM;
   }
-  return { groundRef, isWaterAt, railPush, deckOf, WADE, SWIM, setup, height, land, isWater, depth, slope, nat, vn, hh, sm, rwy, RWY, TAXI, SEA, field, spineDist, ridge, pier, onPier, landmarks, beta: BETA, rawLand: (x, z) => BETA ? landBetaRaw(x, z) : landOld(x, z), spawn: () => BETA ? spawn() : null, roadsMod: () => BETA ? roadsMod() : null };
+  return { veg: TD, groundRef, isWaterAt, railPush, deckOf, WADE, SWIM, setup, height, land, isWater, depth, slope, nat, vn, hh, sm, rwy, RWY, TAXI, SEA, field, spineDist, ridge, pier, onPier, landmarks, beta: BETA, rawLand: (x, z) => BETA ? landBetaRaw(x, z) : landOld(x, z), spawn: () => BETA ? spawn() : null, roadsMod: () => BETA ? roadsMod() : null };
 });

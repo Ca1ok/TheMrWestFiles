@@ -1,6 +1,7 @@
 /* Westnida buildings + life: footprints, kinds / heights, placement vs roads, ROAD-EDIT ROBUSTNESS (move / rotate the roads, buildings re-face and re-seat on their own), cars and people.  node tests/westbuild.test.js */
 global.self = global; global.RW_BETA = true; const P = p => require('../' + p);
 P('os/lib/worldgen.js'); P('os/lib/buildgen.js'); const T = P('os/realworld/terrain.js'); global.RWMesh = P('os/realworld/mesh.js');
+if(!require('../os/realworld/westnida-data.js').rm.length){ console.log('skipped: the beta map has no road data yet'); process.exit(0); }
 const WB = P('os/realworld/westbuild.js'), WK = P('os/realworld/westkit.js'), LIFE = P('os/realworld/westlife.js'), RD = T.roadsMod(), { MB } = RWMesh;
 let fails = 0; const ok = (c, m) => { if(!c){ fails++; console.log('FAIL', m); } else console.log('ok  ', m); };
 const F = WB.footprints(); ok(F.length > 5000, 'footprints loaded: ' + F.length);

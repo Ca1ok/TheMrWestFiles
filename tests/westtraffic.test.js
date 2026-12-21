@@ -2,6 +2,7 @@
 global.self = global; global.RW_BETA = true; const P = p => require('../' + p);
 P('os/lib/worldgen.js'); P('os/lib/buildgen.js'); const T = P('os/realworld/terrain.js'); global.RWMesh = P('os/realworld/mesh.js'); const WB = P('os/realworld/westbuild.js'), LIFE = P('os/realworld/westlife.js'), Dr = P('os/realworld/drive.js'), Tr = P('os/realworld/traffic.js'), VD = P('data/vehicle-data.js'), CW = P('os/realworld/carwheels.js'), RD = T.roadsMod();
 let fails = 0; const ok = (c, m) => { if(!c){ fails++; console.log('FAIL', m); } else console.log('ok  ', m); };
+if(!require('../os/realworld/westnida-data.js').rm.length){ console.log('skipped: the beta map has no road data yet'); process.exit(0); }
 const world = s => ({ ground: (x, z) => { const g = s.__gnd ? s.__gnd(x, z) : NaN; return g === g ? g : T.groundRef(x, z, s.y); }, lift: () => 0, grip: 1, push: (x, z) => ({ x, z }) });
 let playerBody = null; LIFE.attach({ Drive: Dr, Traffic: Tr, model: n => VD.CARS[n % Math.min(VD.CARS.length, 4)], world, pack: CW.pack, now: () => 0, extra: () => playerBody ? [playerBody] : [] });
 const F = WB.footprints(), L = LIFE._t, spots = { downtown: F.filter(f => f.dens > 0.4)[8], suburb: F.filter(f => f.dens > 0.15 && f.dens < 0.2)[9] };

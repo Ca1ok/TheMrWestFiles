@@ -2,6 +2,7 @@
 global.self = global; global.RW_BETA = true; const P = p => require('../' + p);
 P('os/lib/worldgen.js'); P('os/lib/buildgen.js'); const T = P('os/realworld/terrain.js'); global.RWMesh = P('os/realworld/mesh.js'); global.RWWestBuild = P('os/realworld/westbuild.js'); const GP = P('os/realworld/gfxprefs.js'), MM = P('os/realworld/minimap.js'), RD = T.roadsMod();
 let fails = 0; const ok = (c, m) => { if(!c){ fails++; console.log('FAIL', m); } else console.log('ok  ', m); };
+if(!require('../os/realworld/westnida-data.js').rm.length){ console.log('skipped: the beta map has no road data yet'); process.exit(0); }
 const keys = GP.FIELDS.map(f => f.k); ok(['view', 'lod', 'sky'].every(k => keys.includes(k)), 'settings has view distance, detail distance (LOD) and horizon distance');
 ok(GP.TIERS.every(t => GP.PRESETS[t].lod > 0 && GP.PRESETS[t].sky >= 4 && GP.PRESETS[t].view >= 4), 'every preset sets them'); ok(GP.TIERS.every((t, i) => !i || (GP.PRESETS[t].lod >= GP.PRESETS[GP.TIERS[i - 1]].lod && GP.PRESETS[t].sky >= GP.PRESETS[GP.TIERS[i - 1]].sky)), 'presets grow with the tier');
 const c = GP.clean({ view: 999, lod: 9, sky: 1 }, GP.PRESETS.high); ok(c.view === 64 && c.lod === 3 && c.sky === 4, 'out-of-range values are clamped (view max 8.2 km, LOD x3, horizon 4 km min): ' + c.view + '/' + c.lod + '/' + c.sky);
