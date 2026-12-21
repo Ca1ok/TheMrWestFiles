@@ -17,6 +17,7 @@
   /* BETA map only: the building kit (westbuild.js + westkit.js, loaded after this file in the worker / page; see their headers) */
   const GLB = typeof self !== 'undefined' ? self : globalThis; let WKIT;
   const wkit = () => { if(WKIT !== undefined) return WKIT; try{ WKIT = (T.beta && (GLB.RWWestKit || (typeof module === 'object' && module.exports ? require('./westkit.js') : null))) || null; }catch(e){ WKIT = null; } return WKIT; };
+  let STRUCT; const wstruct = () => { if(STRUCT !== undefined) return STRUCT; try{ STRUCT = (T.beta && (GLB.RWWestStruct || (typeof module === 'object' && module.exports ? require('./westnida-struct.js') : null))) || null; }catch(e){ STRUCT = null; } return STRUCT; };
   let FLORA; const wflora = () => { if(FLORA !== undefined) return FLORA; try{ FLORA = (T.beta && (GLB.RWWestFlora || (typeof module === 'object' && module.exports ? require('./westflora.js') : null))) || null; }catch(e){ FLORA = null; } return FLORA; };
   const wbld = () => { const k = wkit(); return k ? (GLB.RWWestBuild || require('./westbuild.js')) : null; };
 
@@ -307,6 +308,7 @@
     });
     if(T.beta){ const WK = wkit(); if(WK) WK.chunk(mb, x0, z0, lod, cols, stats); }
     if(T.beta){ const FL = wflora(); if(FL) FL.chunk(ex, KIND, x0, z0, lod); }          // Westnida's streets, yards and junction signals (westflora.js)     // Westnida: the reference map's real buildings (height / style from density, front turned to the nearest street)
+    if(T.beta){ const WS = wstruct(); if(WS){ const R = T.roadsMod && T.roadsMod(); WS.chunk(mb, x0, z0, CH, lod, T, R && R.corridor ? (x, z) => { const k = R.corridor(x, z, false); return !!k && k.d < k.hw + 0.6; } : null); } }          // the export's fences, walls and grandstands
     // wild trees outside the built-up area (never inside the city: the plateau and its streets end well before)
     /* THE WILD: every 16 m a jittered sample decides what grows / lies there by altitude, slope and the coast —
      *   beach: palms · lowland meadow: broadleaf woods, shrubs, flowers, the odd rock · foothills: conifer forest + boulders · bare mountain: rocks and crags · steep faces: rock · shallows: moored boats */

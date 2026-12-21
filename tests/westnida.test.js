@@ -8,3 +8,6 @@ assert(T.beta && T.veg, 'export terrain is on'); assert(land / tot > 0.15 && lan
 const s = T.spawn(); assert(T.land(s.x, s.z) > 1, 'spawn is dry');
 for(let lod = 0; lod < 5; lod++) assert(C.build(Math.floor(s.x / C.CH || s.x / 128), Math.floor(s.z / 128), lod, 99).mesh.n > 0, 'chunk lod ' + lod);
 console.log('westnida.test.js: passed (' + Math.round(land / tot * 100) + '% land, peaks ' + hi.toFixed(0) + ' m, ' + T.veg.plants(-13000, -11000, 20000).length + ' plants)');
+{ const S = require(R('os/realworld/westnida-struct.js')), M = require(R('os/realworld/mesh.js')); let best = null; for(const [k, c] of S.index()) if(!best || c.segs.length > best[1].segs.length) best = [k, c];
+  const cx = Math.round(best[0] / 100003), cz = best[0] - cx * 100003, mb = new M.MB(64), t = Date.now(), n = S.chunk(mb, cx * 128, cz * 128, 128, 0, T, null);
+  assert(n > 0 && mb.n > 0, 'structures draw'); console.log('westnida structures: densest chunk ' + n + ' pieces, ' + mb.n + ' vertices, ' + (Date.now() - t) + ' ms'); }
