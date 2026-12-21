@@ -18,6 +18,7 @@
  *   frame(e, i, off) → [x, h, z] — the point `off` metres to the left of sample i (use W[i] / 2 + walk for the outer edge of a sidewalk) */
 (function(root, factory){ if(typeof module === 'object' && module.exports) module.exports = factory(); else { (root.RealWorld = root.RealWorld || {}).Roads = factory(); root.RWRoads = root.RealWorld.Roads; } })(typeof self !== 'undefined' ? self : this, function(){
   const G = typeof self !== 'undefined' ? self : globalThis, SPACING = 8, DECK = 5.6, CELL = 48, CLEAR = 7.0, GRADE = 0.055, PLAT = 4.6;
+  try{ if(typeof module === 'object' && module.exports && !G.RWRoadFix) require('./roadfix.js'); }catch(e){}          // the manual road fixes (os/realworld/roadfix.js), optional
   const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   /* what a road of drawn width w (metres) is: lanes each way, median, shoulders, class, sidewalk */
   function geoOf(w){
@@ -99,6 +100,24 @@
     out.forEach((b, k) => { b.id = k; }); return out;
   }
 
+  /* ---------------- MANUAL ROAD FIXES (roadfix.js) ----------------
+   * Position-based edits, applied while the roads are built, so they survive any change of the underlying data. See os/realworld/roadfix.js for the list and the vocabulary:
+   *   remove { at, r }            delete the traced roads that lie entirely within r m of `at` (debris stubs)
+   *   smooth { at, r, iter }      ease the bends of the road samples within r of `at` (tight hairpins)
+   *   width  { at, r, w }         set the measured width of the samples within r of `at`
+   *   link   { a, b }             extend the road END nearest a onto the road nearest b (see snap)
+   *   class  { at, r, cls }       after the build: set the class (0-4) of every road whose middle is within r of `at` */
+  const FIX = () => (G.RWRoadFix && G.RWRoadFix.ops) || [];
+  function applyTraceFix(B){
+    let out = B; const within = (b, at, r) => { for(let i = 0; i < b.n; i++) if(Math.hypot(b.X[i] - at[0], b.Z[i] - at[1]) > r) return false; return true; };
+    for(const op of FIX()){
+      if(op.op === 'remove') out = out.filter(b => b.rwy || !within(b, op.at, op.r));
+      else if(op.op === 'width'){ for(const b of out){ if(!b.Wm) continue; for(let i = 0; i < b.n; i++) if(Math.hypot(b.X[i] - op.at[0], b.Z[i] - op.at[1]) < op.r) b.Wm[i] = op.w; } }
+      else if(op.op === 'smooth'){ for(const b of out){ if(b.rwy || b.n < 5) continue; const idx = []; for(let i = 1; i < b.n - 1; i++) if(Math.hypot(b.X[i] - op.at[0], b.Z[i] - op.at[1]) < op.r) idx.push(i); if(!idx.length) continue;
+          for(let it = 0; it < (op.iter || 20); it++){ const nx = idx.map(i => 0.5 * b.X[i] + 0.25 * (b.X[i - 1] + b.X[i + 1])), nz = idx.map(i => 0.5 * b.Z[i] + 0.25 * (b.Z[i - 1] + b.Z[i + 1])); idx.forEach((i, k) => { b.X[i] = nx[k]; b.Z[i] = nz[k]; }); } } }
+    }
+    out.forEach((b, k) => { b.id = k; }); return out;
+  }
   /* ---------------- 2. snap: close the gaps, fuse continuations, make T-junctions ---------------- */
   function snap(B){
     const nodes = [], SC = 32, grid = new Map(), K = (a, b) => a * 100003 + b;
@@ -112,13 +131,34 @@
         for(let a = cx - 1; a <= cx + 1; a++) for(let b = cz - 1; b <= cz + 1; b++){ const l = grid.get(K(a, b)); if(!l) continue;
           for(let q = 0; q < l.length; q += 2){ const O = B[l[q]], i = l[q + 1]; if(O === A || i >= O.n - 1) continue; const ax = O.X[i], az = O.Z[i], dx = O.X[i + 1] - ax, dz = O.Z[i + 1] - az, L2 = dx * dx + dz * dz || 1; let t = ((px - ax) * dx + (pz - az) * dz) / L2; t = clamp(t, 0, 1);
             const qx = ax + dx * t, qz = az + dz * t, d = Math.hypot(px - qx, pz - qz), R = Math.min(52, 20 + O.w / 2); if(d > R || (best && d >= best.d)) continue;
-            if(d > 5){ const hx = (qx - px) / d, hz = (qz - pz) / d; if(hx * od[0] + hz * od[1] < 0.35) continue; }                                   // a road only reaches for something it is heading to
+            if(d > 8){ const hx = (qx - px) / d, hz = (qz - pz) / d, need = d - O.w / 2 > 9 ? 0.35 : d - O.w / 2 > 3 ? 0.0 : -1; if(hx * od[0] + hz * od[1] < need) continue; }                                   // a road only reaches for something it is heading to
             best = { O, s: i + t, d, qx, qz }; } }
         if(!best) continue;
         const O = best.O, endO = best.s <= 1.3 ? 0 : best.s >= O.n - 2.3 ? 1 : -1;
         if(endO >= 0){ const [ox, oz] = endP(O, endO); links.push({ A, end, O, endO, x: ox, z: oz }); uni(A.id * 2 + end, O.id * 2 + endO); }
         else links.push({ A, end, O, s: best.s, x: best.qx, z: best.qz });
       } }
+    /* join road A's end to road O at (qx, qz): a short gap moves the end, a longer one adds straight samples first */
+    const joinEnd = (A, end, O, sIdx, qx, qz, d) => { if(d > 22){ const k = Math.ceil(d / SPACING), [px, pz] = endP(A, end), nn = A.n + k, X = new Float64Array(nn), Z = new Float64Array(nn), Wm = A.Wm ? new Float32Array(nn) : null, off = end ? 0 : k;
+        for(let j = 0; j < A.n; j++){ X[j + off] = A.X[j]; Z[j + off] = A.Z[j]; if(Wm) Wm[j + off] = A.Wm[j]; } for(let j = 1; j <= k; j++){ const f = j / k, idx = end ? A.n - 1 + j : k - j; X[idx] = px + (qx - px) * f; Z[idx] = pz + (qz - pz) * f; if(Wm) Wm[idx] = A.Wm[end ? A.n - 1 : 0]; }
+        if(!end) links.forEach(l => { if(l.O === A && l.s !== undefined) l.s += k; }); A.X = X; A.Z = Z; A.n = nn; if(Wm) A.Wm = Wm; } links.push({ A, end, O, s: sIdx, x: qx, z: qz }); };
+    /* ISLANDS: a group of roads that reaches nothing else, yet lies within 110 m of the main network, gets ONE link (a straight extension of its nearest end onto the nearest main road) */
+    { const cu = new Map(), cf = a => { while(cu.get(a) !== a){ cu.set(a, cu.get(cu.get(a))); a = cu.get(a); } return a; }; B.forEach(b => cu.set(b.id, b.id)); links.forEach(l => { cu.set(cf(l.A.id), cf(l.O.id)); });
+      const tot = new Map(); B.forEach(b => { if(!b.rwy) tot.set(cf(b.id), (tot.get(cf(b.id)) || 0) + b.n); }); let main = -1, mx = 0; tot.forEach((v, r) => { if(v > mx){ mx = v; main = r; } });
+      const linked = new Set(links.map(l => l.A.id * 2 + l.end)), bestFor = new Map();
+      for(const A of B){ if(A.rwy || A.n < 4 || cf(A.id) === main) continue; const root = cf(A.id);
+        for(let end = 0; end < 2; end++){ if(linked.has(A.id * 2 + end)) continue; const [px, pz] = endP(A, end), od = outDir(A, end), cx = Math.floor(px / SC), cz = Math.floor(pz / SC);
+          for(let a = cx - 4; a <= cx + 4; a++) for(let b = cz - 4; b <= cz + 4; b++){ const l = grid.get(K(a, b)); if(!l) continue;
+            for(let q = 0; q < l.length; q += 2){ const O = B[l[q]], i = l[q + 1]; if(O.rwy || i >= O.n - 1 || cf(O.id) !== main) continue; const ax = O.X[i], az = O.Z[i], dx = O.X[i + 1] - ax, dz = O.Z[i + 1] - az, L2 = dx * dx + dz * dz || 1; let t = clamp(((px - ax) * dx + (pz - az) * dz) / L2, 0, 1);
+              const qx = ax + dx * t, qz = az + dz * t, d = Math.hypot(px - qx, pz - qz); if(d > 110) continue; const hx = (qx - px) / (d || 1), hz = (qz - pz) / (d || 1); if(d > 10 && hx * od[0] + hz * od[1] < 0.0) continue;
+              const cur = bestFor.get(root); if(!cur || d < cur.d) bestFor.set(root, { A, end, O, s: i + t, d, qx, qz }); } } } }
+      bestFor.forEach(c => { joinEnd(c.A, c.end, c.O, c.s, c.qx, c.qz, c.d); });
+      /* MANUAL LINKS (roadfix.js): { op: 'link', a: [x, z] = near the road END to extend, b: [x, z] = near where it should join } — the end nearest `a` (within 40 m) is extended straight onto the road nearest `b` (within 45 m; without `b`, the nearest road to the end within 120 m) */
+      for(const op of FIX().filter(o => o.op === 'link')){ let bA = null; for(const A of B){ if(A.rwy || A.n < 3) continue; for(let end = 0; end < 2; end++){ const [px, pz] = endP(A, end), d = Math.hypot(px - op.a[0], pz - op.a[1]); if(d < (op.ra || 40) && (!bA || d < bA.d)) bA = { A, end, d, px, pz }; } } if(!bA) continue;
+        const tx = op.b ? op.b[0] : bA.px, tz = op.b ? op.b[1] : bA.pz, R2 = op.b ? (op.rb || 45) : 120; let best = null; const cx = Math.floor(tx / SC), cz = Math.floor(tz / SC), rc = Math.ceil(R2 / SC) + 1;
+        for(let a2 = cx - rc; a2 <= cx + rc; a2++) for(let b2 = cz - rc; b2 <= cz + rc; b2++){ const l = grid.get(K(a2, b2)); if(!l) continue; for(let q = 0; q < l.length; q += 2){ const O = B[l[q]], i = l[q + 1]; if(O === bA.A || O.rwy || i >= O.n - 1) continue; const ax = O.X[i], az = O.Z[i], dx = O.X[i + 1] - ax, dz = O.Z[i + 1] - az, L2 = dx * dx + dz * dz || 1, t = clamp(((tx - ax) * dx + (tz - az) * dz) / L2, 0, 1), qx = ax + dx * t, qz = az + dz * t, d = Math.hypot(tx - qx, tz - qz); if(d < R2 && (!best || d < best.d)) best = { O, s: i + t, qx, qz, d }; } }
+        if(best) joinEnd(bA.A, bA.end, best.O, best.s, best.qx, best.qz, Math.hypot(bA.px - best.qx, bA.pz - best.qz)); }
+    }
     const moveEnd = (b, end, tx, tz) => { const p = endP(b, end), dx = tx - p[0], dz = tz - p[1], dist = Math.hypot(dx, dz); if(dist < 0.05) return; const L = clamp(dist * 6, 20, 70);
       for(let k = 0; k < b.n; k++){ const idx = end ? b.n - 1 - k : k, f = 1 - sm(0, L, k * SPACING); if(f <= 0) break; b.X[idx] += dx * f; b.Z[idx] += dz * f; } };
     const tfix = new Map(); links.forEach(l => { if(l.endO === undefined) tfix.set(find2(l.A.id * 2 + l.end), l); });                      // clusters that contain a T-snapped end take that end's target
@@ -161,10 +201,10 @@
     for(const b of B) for(let q = 0; q < b.n; q++){ const i = Math.floor(b.X[q] / LAT), j = Math.floor(b.Z[q] / LAT); add(i, j); add(i + 1, j); add(i, j + 1); add(i + 1, j + 1); }
     const N = ci.length, val = new Float32Array(N), RT = new Int32Array(N).fill(-1), UP = new Int32Array(N).fill(-1);
     for(let k = 0; k < N; k++){ val[k] = fin(ci[k], cj[k]); const r = idx.get(latKey(ci[k] + 1, cj[k])), u = idx.get(latKey(ci[k], cj[k] + 1)); if(r !== undefined) RT[k] = r; if(u !== undefined) UP[k] = u; }
-    const ini = Float32Array.from(val), gnd = new Float32Array(N), lim = 0.09 * LAT; for(let k = 0; k < N; k++) gnd[k] = rawL(ci[k], cj[k]);                       // grade-limited, but never more than DEV metres away from the real ground (on a steep mountain the road then follows the slope instead of floating hundreds of metres off it)
+    const ini = Float32Array.from(val), gnd = new Float32Array(N), lim = 0.075 * LAT; for(let k = 0; k < N; k++) gnd[k] = rawL(ci[k], cj[k]);                       // grade-limited, but never more than DEV metres away from the real ground (on a steep mountain the road then follows the slope instead of floating hundreds of metres off it)
     const clampAll = () => { for(let k = 0; k < N; k++){ const lo = gnd[k] - 4, hi = gnd[k] + 10; if(val[k] < lo) val[k] = lo; else if(val[k] > hi) val[k] = hi; } };          // at most 4 m of cut into a ridge and 10 m of fill / viaduct over a ravine, measured against the REAL ground
     const gradePass = rev => { for(let q = 0; q < N; q++){ const k = rev ? N - 1 - q : q; for(let t = 0; t < 2; t++){ const o = t ? UP[k] : RT[k]; if(o < 0) continue; const d = val[o] - val[k]; if(d > lim || d < -lim){ const ex = (Math.abs(d) - lim) / 2 * Math.sign(d); val[o] -= ex; val[k] += ex; } } } };
-    for(let it = 0; it < 70; it++){ clampAll(); gradePass(it & 1); }                             // the grade limit has the LAST word: where the ground is a cliff the road becomes a viaduct / cut instead of a wall
+    for(let it = 0; it < 120; it++){ clampAll(); gradePass(it & 1); }                             // the grade limit has the LAST word: where the ground is a cliff the road becomes a viaduct / cut instead of a wall
     SOLV = { idx, val };
   }
   const solved = (i, j) => { const k = SOLV.idx.get(latKey(i, j)); return k === undefined ? fin(i, j) : SOLV.val[k]; };
@@ -172,20 +212,30 @@
   function init(rawH){
     RAWF = rawH; L0 = new Map(); L1 = new Map(); L2 = new Map(); L3 = new Map(); L4 = new Map(); LF = new Map();
     if(EDGES) return EDGES; const D = dataOf(); EDGES = []; GRID = new Map(); NODES = []; if(!D || !D.rm) return EDGES;
-    const B = trace(D); NODES = snap(B); buildField(B);
+    const B = applyTraceFix(trace(D)); NODES = snap(B); buildField(B);
     for(const b of B){
       const n = b.n, w = b.w, X = Float32Array.from(b.X), Z = Float32Array.from(b.Z), raw = new Float32Array(n), h0 = new Float32Array(n), wet = new Uint8Array(n);
       for(let i = 0; i < n; i++){ raw[i] = rawH(X[i], Z[i]); wet[i] = raw[i] < 0.9 ? 1 : 0; h0[i] = wet[i] ? DECK : raw[i]; }
       const dk = Uint8Array.from(wet); for(let r = 0; r < 2; r++) for(let i = 1; i < n - 1; i++) if(dk[i] && !(dk[i - 1] && dk[i + 1])) dk[i] = 0;                 // runs of fewer than 3 wet samples are creek banks, not bridges (the 2 passes drop 1- and 2-sample runs)                  // a single wet sample is a creek bank, not a bridge
-      const H = new Float32Array(n), dw = new Float32Array(n).fill(99);
-      for(let i = 0; i < n; i++) if(dk[i]) dw[i] = 0; for(let i = 1; i < n; i++) dw[i] = Math.min(dw[i], dw[i - 1] + 1); for(let i = n - 2; i >= 0; i--) dw[i] = Math.min(dw[i], dw[i + 1] + 1);
-      for(let i = 0; i < n; i++){ const sg = shared(X[i], Z[i]); H[i] = dk[i] ? DECK : dw[i] < 5 ? sg + (DECK - sg) * (1 - sm(0, 5, dw[i])) : sg; }          // dry land: THE shared road surface; water: a deck with graded approaches
+      const H = new Float32Array(n), dw = new Float32Array(n).fill(99), dd = new Float32Array(n).fill(DECK);
+      /* a bridge deck is as high as its span needs (a 24 m creek crossing ~3 m, a 100 m+ river or bay the full DECK), and the approach climbs it at no more than ~6 % */
+      for(let i = 0; i < n; ){ if(!dk[i]){ i++; continue; } let j = i; while(j + 1 < n && dk[j + 1]) j++; const span = (j - i + 1) * SPACING, D = clamp(2.6 + span * 0.03, 3.0, DECK); for(let k = i; k <= j; k++){ dw[k] = 0; dd[k] = D; } i = j + 1; }
+      for(let i = 1; i < n; i++) if(dw[i - 1] + 1 < dw[i]){ dw[i] = dw[i - 1] + 1; dd[i] = dd[i - 1]; } for(let i = n - 2; i >= 0; i--) if(dw[i + 1] + 1 < dw[i]){ dw[i] = dw[i + 1] + 1; dd[i] = dd[i + 1]; }
+      for(let i = 0; i < n; i++){ const sg = shared(X[i], Z[i]), D = dd[i], rs = Math.max(5, Math.ceil(Math.max(0, D - sg) / 0.06 / SPACING)); H[i] = dk[i] ? D : dw[i] < rs ? sg + (D - sg) * (1 - sm(0, rs, dw[i])) : sg; }          // dry land: THE shared road surface; water: a deck with graded approaches
       if(b.rwy){ let s0 = 0; for(let i = 0; i < n; i++) s0 += raw[i]; const lv = Math.max(2.6, s0 / n); for(let i = 0; i < n; i++) H[i] = lv; }           // a runway is perfectly level and never a bridge
       const g = b.rwy ? { w, hw: w / 2, lanes: 0, lw: 0, med: 0, sh: 0, barrier: false, cls: 5, path: false, rwy: true, walk: 0 } : geoOf(w);
       const edge = Object.assign({ id: b.id, n, X, Z, H, TX: new Float32Array(n), TZ: new Float32Array(n), BR: new Uint8Array(n), PAD: new Uint8Array(n), W: b.Wm ? Float32Array.from(b.Wm) : new Float32Array(n).fill(w), cream: b.cream, measured: !!b.Wm, raw, wet, x0: 1e9, z0: 1e9, x1: -1e9, z1: -1e9, nodes: b.nodes, snapTo: b.snapTo, geo: g }, g);
       EDGES.push(edge); tangents(edge);
     }
     NODES.forEach(nd => nd.mem.forEach(m => { const e = EDGES[m.e]; if(m.s === 0 || m.s === e.n - 1) m.s = clamp(m.s, 0, e.n - 1); }));
+    /* ---- road QUALITY pass (after the nodes exist) ----
+     * 1. manual class fixes (roadfix.js `class`)   2. a short street / connector (<= 112 m) that meets a freeway is a RAMP (class 3)   3. where a road continues into a road of another width the width eases across 5 samples
+     * (a step of 5 m at the node looked like a block pasted on the end) */
+    for(const op of FIX()){ if(op.op !== 'class') continue; for(const e of EDGES){ const i = e.n >> 1; if(Math.hypot(e.X[i] - op.at[0], e.Z[i] - op.at[1]) < op.r){ e.cls = op.cls; if(e.geo) e.geo.cls = op.cls; } } }
+    NODES.forEach(nd => { if(nd.mem.length < 2) return; let fw = false; for(const m of nd.mem) if(EDGES[m.e] && EDGES[m.e].cls >= 4) fw = true; if(!fw) return; for(const m of nd.mem){ const e = EDGES[m.e]; if(e && !e.rwy && e.cls >= 1 && e.cls <= 2 && e.n <= 14){ e.cls = 3; if(e.geo) e.geo.cls = 3; e.ramp = true; } } });
+    NODES.forEach(nd => { if(nd.mem.length !== 2) return; const [ma, mb] = nd.mem, ea = EDGES[ma.e], eb = EDGES[mb.e]; if(!ea || !eb || ea === eb || ea.rwy || eb.rwy) return; const ia = ma.s <= 0.6 ? 0 : ma.s >= ea.n - 1.6 ? ea.n - 1 : -1, ib = mb.s <= 0.6 ? 0 : mb.s >= eb.n - 1.6 ? eb.n - 1 : -1; if(ia < 0 || ib < 0) return;
+      const wa = ea.W[ia], wb = eb.W[ib]; if(Math.abs(wa - wb) < 1.5) return; const mid = (wa + wb) / 2, K = 5; for(let k = 0; k < K; k++){ const f = sm(0, K, k), ja = ia === 0 ? k : ea.n - 1 - k, jb = ib === 0 ? k : eb.n - 1 - k; if(ja >= 0 && ja < ea.n) ea.W[ja] = mid + (ea.W[ja] - mid) * f; if(jb >= 0 && jb < eb.n) eb.W[jb] = mid + (eb.W[jb] - mid) * f; } });
+    for(const e of EDGES){ if(e.rwy) continue; for(let it = 0; it < 240; it++){ let ch = 0; for(let q = 1; q < e.n; q++){ const b = it & 1 ? e.n - q : q, a = b - 1, lim = 0.18 * (Math.hypot(e.X[b] - e.X[a], e.Z[b] - e.Z[a]) || SPACING), d = e.H[b] - e.H[a]; if(Math.abs(d) > lim){ const ex = (Math.abs(d) - lim) / 2 * Math.sign(d); e.H[b] -= ex; e.H[a] += ex; ch = 1; } } if(!ch) break; } }          // (before the overpass lifts, which keep the last word) a road face on a sea cliff becomes a steep ramp, never a wall — was: a road face on a sea cliff becomes a steep ramp (<= 45 %), never a wall
     const cross = findCrossings(); OVERS = cross.sep.map(c => ({ u: c.U.id, l: c.L.id, su: c.sU, sl: c.sL, x: c.x, z: c.z }));
     for(let pass = 0; pass < 3; pass++) for(const c of cross.sep){ const d = hAt(c.L, c.sL) + CLEAR - hAt(c.U, c.sU); if(d <= 0.15) continue; const plateau = c.hwL + 10 + c.U.w / 2, rl = clamp(d * 1.5 / 0.06, 40, 260), a = Math.max(0, Math.floor(c.sU - (plateau + rl) / SPACING) - 1), b = Math.min(c.U.n - 1, Math.ceil(c.sU + (plateau + rl) / SPACING) + 1);
       for(let i = a; i <= b; i++){ const f = 1 - sm(plateau, plateau + rl, Math.abs(i - c.sU) * SPACING); if(f > 0) c.U.H[i] += d * f; } }          // guarantee: every deck ends up CLEAR above the road beneath it
@@ -194,7 +244,6 @@
       for(let pass = 0; pass < 2; pass++){ const o = Float32Array.from(e.W); for(let i = 1; i < n - 1; i++) e.W[i] = Math.min(o[i], 0.25 * o[i - 1] + 0.5 * o[i] + 0.25 * o[i + 1] + 0.01); } }          // a fat road cannot fold over its own bend (the pie-shaped discs)
     for(const e of EDGES){ if(e.rwy || !e.measured) continue; const n = e.n, o = Float32Array.from(e.W); for(let i = 1; i < n - 1; i++){ const a = o[i - 1], b = o[i], c = o[i + 1]; e.W[i] = Math.max(Math.min(a, b), Math.min(Math.max(a, b), c)); }          // measured widths: median of 3, then at most 1.4 m of change per 8 m (a road narrows and widens smoothly)
       for(let pass = 0; pass < 3; pass++){ for(let i = 1; i < n; i++) e.W[i] = Math.max(e.W[i - 1] - 1.4, Math.min(e.W[i - 1] + 1.4, e.W[i])); for(let i = n - 2; i >= 0; i--) e.W[i] = Math.max(e.W[i + 1] - 1.4, Math.min(e.W[i + 1] + 1.4, e.W[i])); } }
-    for(const e of EDGES){ if(e.rwy) continue; for(let it = 0; it < 120; it++){ let ch = 0; for(let q = 1; q < e.n; q++){ const b = it & 1 ? e.n - q : q, a = b - 1, lim = 0.45 * (Math.hypot(e.X[b] - e.X[a], e.Z[b] - e.Z[a]) || SPACING), d = e.H[b] - e.H[a]; if(Math.abs(d) > lim){ const ex = (Math.abs(d) - lim) / 2 * Math.sign(d); e.H[b] -= ex; e.H[a] += ex; ch = 1; } } if(!ch) break; } }          // last word: a road face on a sea cliff becomes a steep ramp (<= 45 %), never a wall
     widths(cross.flat);
     for(const e of EDGES){ for(let i = 0; i < e.n; i++) e.BR[i] = (e.wet[i] || (e.H[i] - e.raw[i]) > 3.2) && !e.rwy ? 1 : 0; if(e.rwy) continue;
       for(let i = 1; i < e.n - 1; i++) if(!e.BR[i] && e.BR[i - 1] && e.BR[i + 1]) e.BR[i] = 1; }

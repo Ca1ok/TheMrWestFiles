@@ -499,6 +499,14 @@
     /* CAR WHEELS: the near mesh of every model is split into a wheel-less body + four wheel positions (carwheels.js); each near car draws the body and four instances of one wheel mesh, turned by the car's
      * real rolling angle and (front pair) steering angle, which drive.js keeps for the player's car and every NPC car alike (slot 6 of the car record = CarWheels.pack(ws, sa)). Far cars keep their fused wheels. */
     const CW = RW.CarWheels, wspl = k => { const c = CARS.sp[k]; if(c !== undefined) return c; const cs = RW.Props.cars, sp = CW ? CW.split(cs[k].m0) : null; return CARS.sp[k] = sp && sp.wheels.length === 4 ? sp : null; };
+    /* the live traffic-signal lenses: one lit lens per head (red / amber / green) from the same light state the cars obey (westlife.js lightFor); the poles are static props from westflora.js */
+    const SIGC = { buf: new Float32Array(8 * 128), h: null, t: 0, list: [] }, SIGCOL = { R: 0xff2a20, Y: 0xffb41f, G: 0x28e060 };
+    function drawSignals(){
+      const FL = root.RWWestFlora, Pr = RW.Props; if(!window.RW_BETA || !FL || !RW.Life || !RW.Life.lightState || !Pr || !Pr.template || S.room) return; const now = performance.now();
+      if(now - SIGC.t > 400){ SIGC.t = now; SIGC.list = FL.signalNodes().filter(sn => Math.hypot(sn.nd.x - P.x, sn.nd.z - P.z) < 260); }
+      let n = 0; for(const sn of SIGC.list){ for(const arm of sn.arms){ if(arm.cls < 1) continue; const pl = FL.signalPlace(sn, arm), st8 = RW.Life.lightState(sn.nd, pl.hx, pl.hz); if(!st8) continue; const heads = FL.signalHeads(pl), li = st8 === 'R' ? 0 : st8 === 'Y' ? 1 : 2, gy = T.height(pl.x, pl.z);
+          for(const h of heads){ if(n >= 128) break; const q = h[li], o = n * 8; SIGC.buf[o] = q[0]; SIGC.buf[o + 1] = gy + q[1]; SIGC.buf[o + 2] = q[2]; SIGC.buf[o + 3] = pl.yaw; SIGC.buf[o + 4] = 1; SIGC.buf[o + 5] = SIGCOL[st8]; SIGC.buf[o + 6] = 0; SIGC.buf[o + 7] = 0; n++; } } }
+      if(!n) return; if(!SIGC.h) SIGC.h = gfx.propUpload(Pr.template(Pr.KINDS.indexOf('lens'), 0, 0)); gfx.props(SIGC.h, SIGC.buf, n, true, 200, 260, false); }
     function drawCars(buf, n){ const cs = RW.Props.cars, nv = cs.length; if(!nv){ gfx.actors('car', buf, n); return; } CARS.bufs.forEach(b => { b.n = 0; }); CARS.wb.n = 0; const px = P.x, pz = P.z, tmp = new Float32Array(8), tw = new Float32Array(8);
       for(let i = 0; i < n; i++){ const o = i * 8, v = Math.abs(buf[o + 7] | 0) % nv, dx = buf[o] - px, dz = buf[o + 2] - pz, far = dx * dx + dz * dz > CAR_NEAR * CAR_NEAR; tmp[0] = buf[o]; tmp[1] = buf[o + 1]; tmp[2] = buf[o + 2]; tmp[3] = buf[o + 3]; { const f7 = buf[o + 7], fr = f7 - Math.floor(f7); tmp[4] = fr > 0.01 ? fr * 2 : 1; } tmp[5] = 0xffffff; tmp[6] = buf[o + 4]; tmp[7] = buf[o + 5]; push8(CARS.bufs[v * 2 + (far ? 1 : 0)], tmp, 0);
         const sp = far ? null : wspl(v); if(!sp) continue; const k = tmp[4], yaw = tmp[3], cp = Math.cos(tmp[6]), spn = Math.sin(tmp[6]), cr = Math.cos(tmp[7]), sr = Math.sin(tmp[7]), ct = Math.cos(-yaw), st = Math.sin(-yaw), wk = CW.unpack(buf[o + 6] | 0);
@@ -781,7 +789,8 @@
       if(gfx.shadowOn && !S.room && !S.cell){                       // ULTRA: sun shadows — the same buffers drawn once from the sun into a depth map
         const R = dv ? 110 : 80, f = gfx.V.f, fx = cam.pos[0] + f[0] * R * 0.45, fz = cam.pos[2] + f[2] * R * 0.45;
         if(gfx.beginShadow([fx, T.height(fx, fz) + 1, fz], R)){ gfx.startWorld(); st.draw(P.x, P.z, cfg.far); if(dyn.plots) gfx.draw(dyn.plots, 1, 1); st.drawProps(...propRange()); drawActorsAll(); gfx.endShadow(); } }
-      if(!S.room){ gfx.sky(e.cloud); gfx.startWorld(); if(!ocean) ocean = makeOcean(); if(window.RW_BETA) gfx.drawBack(ocean, 1, 1); else gfx.draw(ocean, 1, 1); if(window.RW_BETA){ if(!farMesh) farMesh = RW.Far.create(gfx); farMesh.draw(); if(farMesh.city) farMesh.city(st, P.x, P.z, cfg.far); } S.drawn = st.draw(P.x, P.z, cfg.far); if(dyn.plots) gfx.draw(dyn.plots, 1, 1); if(dyn.marks) gfx.draw(dyn.marks, 1, 1); syncExtras(); if(blkMesh) gfx.draw(blkMesh, 1, 1); if(jobMesh) gfx.draw(jobMesh, 1, 1);
+      if(!S.room){ gfx.sky(e.cloud); gfx.startWorld(); if(!ocean) ocean = makeOcean(); if(window.RW_BETA) gfx.drawBack(ocean, 1, 1); else gfx.draw(ocean, 1, 1); if(window.RW_BETA){ if(!farMesh) farMesh = RW.Far.create(gfx); farMesh.draw(); if(farMesh.city) farMesh.city(st, P.x, P.z, cfg.far); }
+      drawSignals(); S.drawn = st.draw(P.x, P.z, cfg.far); if(dyn.plots) gfx.draw(dyn.plots, 1, 1); if(dyn.marks) gfx.draw(dyn.marks, 1, 1); syncExtras(); if(blkMesh) gfx.draw(blkMesh, 1, 1); if(jobMesh) gfx.draw(jobMesh, 1, 1);
         S.props = st.drawProps(...propRange()); }                      // trees, lamps, benches: one instanced call per kind
       if(cells.cells.size){ gfx.env = RW.Env.INDOOR; gfx.startWorld(); cells.draw(); gfx.env = e; if(S.cell){ scr.tick(P.x, P.z, t); scr.draw(); } }   // insides: only loaded ones, indoor light
       drawActorsAll();
