@@ -25,7 +25,7 @@
   function load(){
     if(FP) return FP; FP = []; CHK = new Map(); if(!DATA) return FP;
     const add = F => { F.id = hh(Math.round(F.x * 2), Math.round(F.z * 2)); F.i = FP.length; FP.push(F); const k = Math.floor(F.x / CH) * 100003 + Math.floor(F.z / CH); let l = CHK.get(k); if(!l) CHK.set(k, l = []); l.push(F); };
-    const r = DATA.rects; for(let i = 0; i + 8 < r.length; i += 9){ const a = r[i + 4] * Math.PI / 180; add({ x: r[i], z: r[i + 1], w: r[i + 2], d: r[i + 3], ang: a, area: r[i + 2] * r[i + 3], shade: r[i + 5], dens: r[i + 6], zone: r[i + 7], urban: r[i + 8], poly: null }); }
+    const r = DATA.rects; for(let i = 0; i + 8 < r.length; i += 9){ const a = r[i + 4] * Math.PI / 180; add({ hM: DATA.h ? DATA.h[i / 9] : 0, x: r[i], z: r[i + 1], w: r[i + 2], d: r[i + 3], ang: a, area: r[i + 2] * r[i + 3], shade: r[i + 5], dens: r[i + 6], zone: r[i + 7], urban: r[i + 8], poly: null }); }
     for(const p of DATA.polys){ const pts = []; for(let q = 0; q < p[2].length; q += 2) pts.push([p[0] + p[2][q], p[1] + p[2][q + 1]]);
       let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; pts.forEach(q => { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); });
       add({ x: p[0], z: p[1], w: x1 - x0, d: z1 - z0, ang: 0, area: p[5], shade: p[3], dens: p[4], zone: p[6], urban: p[7], poly: pts, bb: [x0, z0, x1, z1] }); }
@@ -185,7 +185,8 @@
     else if(A > 110) kind = dn < 0.2 ? 'house' : (r(6) < 0.62 ? 'shop' : 'apt');
     else if(A > 38) kind = dn < 0.18 ? 'cabin' : (r(7) < 0.5 ? 'shop' : 'cabin');
     else kind = 'shed';
-    const com = F.shade === 1; let fl = 1, fh = FH;
+    const com = F.shade === 1; let fl = 1, fh = FH; const H = F.hM || 0;
+    if(H){ if(H > 30 && A > 150) kind = 'tower'; else if(H > 14 && /^(house|cabin|shop|shed)$/.test(kind)) kind = 'apt'; else if(H < 8 && /^(tower|podium|block|apt)$/.test(kind)) kind = A > 1500 ? 'bigbox' : com || A > 400 ? 'shop' : 'house'; }          // the export gives the real height: pick a model that fits it
     switch(kind){
       case 'shed': fl = 1; fh = 2.7 + r(8) * 0.6; break;
       case 'cabin': fl = 1; fh = 2.9; break;
@@ -202,6 +203,7 @@
       case 'terminal': fl = 2; fh = 5.2; break;
     }
     if(F.poly && (kind === 'tower' || kind === 'podium' || kind === 'block')) fl = Math.max(4, Math.round(fl * 0.6));          // a free-form footprint is usually a whole merged block: lower than a single tower of the same size
+    if(H){ if(/^(shed|cabin|farm|industrial|bigbox|hangar)$/.test(kind)) fh = Math.max(2.4, H); else { fl = Math.max(1, Math.round(H / fh)); fh = Math.max(2.6, (H - (kind === 'house' ? 0.4 : 0.9)) / fl); } }
     const h = kind === 'shed' || kind === 'cabin' || kind === 'farm' || kind === 'industrial' || kind === 'bigbox' || kind === 'hangar' ? fh : fl * fh + (kind === 'house' ? 0.4 : 0.9);
     const glassy = (kind === 'tower' || kind === 'block' || kind === 'podium') && (com || fl > 16 || r(23) < 0.35);
     const pal = { wall: kind === 'industrial' || kind === 'hangar' || kind === 'bigbox' ? pick(WALL_IND, id, 30) : (com || kind === 'block' || kind === 'tower' || kind === 'podium' || kind === 'shop' || kind === 'terminal') ? pick(WALL_COM, id, 31) : pick(WALL_RES, id, 32), roof: kind === 'industrial' || kind === 'hangar' || kind === 'bigbox' ? pick(ROOF_IND, id, 33) : pick(ROOF_RES, id, 34), glass: pick(GLASS, id, 35), acc: pick(ACC, id, 36), trim: '#f1ece0', door: ['#5a3a24', '#2f4f6f', '#7a2f2a', '#2f5a3a', '#d8d2c4'][hh(id, 37) % 5] };

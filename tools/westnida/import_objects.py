@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Bakes street furniture from the export's placements (raw/placements_all.part*.jsonl) into os/realworld/westnida-objects.js
-# usage: python3 import_objects.py <part.jsonl> [more parts...]   Parts may be imported one at a time: existing records are kept.
+# usage: python3 import_objects.py <part.jsonl | street_furniture.geojson> [more...]   Parts may be imported one at a time: existing records are kept.
 import sys, os, re, json, base64, math
 import numpy as np
 here = os.path.dirname(os.path.abspath(__file__)); out = os.path.join(here, '../../os/realworld/westnida-objects.js')
@@ -14,8 +14,10 @@ if os.path.exists(out):
     old = re.search(r"DATA = '([^']*)'", open(out).read())
     for r in np.frombuffer(base64.b64decode(old.group(1)), REC): seen[(int(r['k']), int(r['x']), int(r['z']))] = r.item()
 for f in sys.argv[1:]:
-    for line in open(f):
-        r = json.loads(line); m = r['model']
+    if f.endswith('.geojson'): rows = ({'model': q['properties']['model'], 'yaw_deg': q['properties'].get('yaw_deg', 0), 'x': q['geometry']['coordinates'][0], 'y': q['geometry']['coordinates'][1], 'z': q['geometry']['coordinates'][2]} for q in json.load(open(f))['features'])          # furniture/street_furniture.geojson
+    else: rows = map(json.loads, open(f))
+    for r in rows:
+        m = r['model']
         k = next((k for k, p in PATS if p.search(m)), None)
         if k is None or (abs(r['x']) < 60 and abs(r['y']) < 60): continue
         x, z = int(round(r['x'] * 2)), int(round(-r['y'] * 2))
