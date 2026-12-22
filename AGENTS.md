@@ -21,6 +21,8 @@ The owner is sending `world_export` (25 zips, index `world_export_INDEX.json` + 
 - `tests/west{build,roads,traffic,bridge,flora,settings}` skip while there are no roads; their fixed coordinates will need updating when roads land.
 - DONE (zip 24, structures): `tools/westnida/import_structures.py <dir>` -> `os/realworld/westnida-struct.js` (fences, walls, grandstands; template `struct_runtime.js`; loaded by worker.js; no collision).
 - Zip 24 still to use once roads exist: traffic_signals, stop_and_yield_signs, bridge_props, turn_restrictions, road_graph parts 3-4 (edges only; node coordinates are in zip 23). Rail points are unordered (no clean track; retry with placements, zip 02). Airports have boundaries but degenerate runway polygons. Ports/piers are mostly props, power lines are noisy: unused.
+- DONE (placements, part 3 of 3 only): `tools/westnida/import_objects.py <parts...>` -> `os/realworld/westnida-objects.js` (lamps, benches, bins, hydrants, mailboxes, signs; re-running merges). Run it on parts 1-2 (zip 02) when they arrive. Facing is unverified against the game's prop models.
+- Uploads over ~30 MB fail: ask for large zips' files one at a time.
 - Not done from zip 25: cliff / too-steep masks and coastline.geojson are unused (slope and DEM cover them).
 
 ## 0b. HANDOFF — exact state of the Westnida (beta map) work, as of 2026-12-21 (READ THIS before touching `os/realworld/west*.js`, `roads.js`, `props.js`, `drive.js`)

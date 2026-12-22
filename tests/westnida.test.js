@@ -11,3 +11,6 @@ console.log('westnida.test.js: passed (' + Math.round(land / tot * 100) + '% lan
 { const S = require(R('os/realworld/westnida-struct.js')), M = require(R('os/realworld/mesh.js')); let best = null; for(const [k, c] of S.index()) if(!best || c.segs.length > best[1].segs.length) best = [k, c];
   const cx = Math.round(best[0] / 100003), cz = best[0] - cx * 100003, mb = new M.MB(64), t = Date.now(), n = S.chunk(mb, cx * 128, cz * 128, 128, 0, T, null);
   assert(n > 0 && mb.n > 0, 'structures draw'); console.log('westnida structures: densest chunk ' + n + ' pieces, ' + mb.n + ' vertices, ' + (Date.now() - t) + ' ms'); }
+{ const O = require(R('os/realworld/westnida-objects.js')); let got = 0, seen = 0, props = []; const ex = { put: (k, x, z) => props.push(k), bench: () => props.push(2) };
+  for(const [k, l] of O.index()){ const cx = Math.round(k / 100003), cz = k - cx * 100003; seen += l.length; got += O.chunk(ex, cx * 128, cz * 128, 128, 0, T, null); }
+  assert(got > seen * 0.5, 'most objects sit on the ground: ' + got + ' of ' + seen); console.log('westnida objects: ' + got + ' of ' + seen + ' placed'); }
