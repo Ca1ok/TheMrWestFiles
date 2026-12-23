@@ -5,7 +5,7 @@ let fails = 0; const ok = (c, m) => { if(!c){ fails++; console.log('FAIL', m); }
 if(!require('../os/realworld/westnida-data.js').rm.length){ console.log('skipped: the beta map has no road data yet'); process.exit(0); }
 const keys = GP.FIELDS.map(f => f.k); ok(['view', 'lod', 'sky'].every(k => keys.includes(k)), 'settings has view distance, detail distance (LOD) and horizon distance');
 ok(GP.TIERS.every(t => GP.PRESETS[t].lod > 0 && GP.PRESETS[t].sky >= 4 && GP.PRESETS[t].view >= 4), 'every preset sets them'); ok(GP.TIERS.every((t, i) => !i || (GP.PRESETS[t].lod >= GP.PRESETS[GP.TIERS[i - 1]].lod && GP.PRESETS[t].sky >= GP.PRESETS[GP.TIERS[i - 1]].sky)), 'presets grow with the tier');
-const c = GP.clean({ view: 999, lod: 9, sky: 1 }, GP.PRESETS.high); ok(c.view === 64 && c.lod === 3 && c.sky === 4, 'out-of-range values are clamped (view max 8.2 km, LOD x3, horizon 4 km min): ' + c.view + '/' + c.lod + '/' + c.sky);
+const c = GP.clean({ view: 999, lod: 9, sky: 1 }, GP.PRESETS.high); ok(c.view === 64 && c.lod === 4 && c.sky === 4, 'out-of-range values are clamped (view max 8.2 km, LOD x4, horizon 4 km min): ' + c.view + '/' + c.lod + '/' + c.sky);
 ok(GP.matches(GP.PRESETS.ultra) === 'ultra', 'a preset still matches itself');
 /* minimap ground */
 const rgb = (x, z) => MM.colorAt(x, z).map(Math.round); let sea = null, land = null; for(let x = 0; x < 9000 && !(sea && land); x += 53) for(let z = 0; z < 6000 && !(sea && land); z += 59){ const h = T.land(x, z); if(h < -8 && !sea) sea = [x, z]; if(h > 30 && h < 80 && !land && !WB().inside(x, z, 3) && !RD.corridor(x, z, false)) land = [x, z]; }

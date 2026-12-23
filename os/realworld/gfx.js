@@ -55,6 +55,12 @@ void main(){ if(uSP > 0.5){ oCol = vec4(0.0); return; } if(uFade < 1.0){ float b
   vec3 n = normalize(vN), base = lin(vC.rgb); float wat = step(0.989, vC.a) * (1.0 - step(0.998, vC.a));   // alpha 253 = sea
   if(wat > 0.5){ float t = uTime; vec2 p = vWP.xz; n = normalize(vec3(0.05 * sin(p.x * 0.31 + t * 1.1) + 0.035 * sin(p.x * 0.9 - p.y * 0.4 + t * 1.7), 1.0, 0.05 * sin(p.y * 0.27 - t * 0.9) + 0.035 * sin(p.y * 0.8 + p.x * 0.5 + t * 1.4))); }
   if(uQ > 0.5 && vC.a >= 0.9 && wat < 0.5){ vec2 uv = abs(n.y) > 0.6 ? vWP.xz : vec2(vWP.x + vWP.z, vWP.y); base *= 0.93 + 0.14 * (vnoise(uv * 0.55) * 0.6 + vnoise(uv * 2.3) * 0.4); }   // large-scale tone variation: ground and walls stop looking flat
+  if(uQ > 0.5 && vC.a >= 0.9 && wat < 0.5 && n.y > 0.8){          // surface texture, made in the shader (no image files): fades out with distance so it never shimmers
+    float near = 1.0 - smoothstep(25.0, 90.0, length(vWP - uCam)); if(near > 0.0){ vec3 c = vC.rgb; float hi = max(c.r, max(c.g, c.b)), lo = min(c.r, min(c.g, c.b)), grain = vnoise(vWP.xz * 11.0) - 0.5;
+      if(c.g > c.r * 1.15 && c.g > c.b * 1.15) base *= 1.0 + near * (0.34 * (vnoise(vWP.xz * 6.0) - 0.5) + 0.2 * grain);          // grass
+      else if(hi - lo < 0.08 && hi < 0.4) base *= 1.0 + near * 0.3 * grain;          // asphalt
+      else if(hi - lo < 0.1 && hi > 0.55 && hi < 0.78){ vec2 g = abs(fract(vWP.xz / 1.5) - 0.5); base *= 1.0 + near * (0.1 * grain - 0.18 * step(0.485, max(g.x, g.y))); }          // paving slabs
+      else base *= 1.0 + near * 0.14 * grain; } }
   vec3 col = shadeIt(base, n, vWP, vC.a < 0.9 ? 1.0 : 0.0);
   if(wat > 0.5){ vec3 V = normalize(uCam - vWP); float fr = pow(1.0 - max(dot(n, V), 0.0), 4.0), fogK = exp(-pow(length(vWP - uCam) * uFogD, 2.0));
     col += fogK * (uSunCol * pow(max(dot(reflect(-V, n), uSunDir), 0.0), 120.0) * 2.2 * (1.0 - uNight) + uSky * fr * 0.55); }   // sun glints + sky reflection on the sea
