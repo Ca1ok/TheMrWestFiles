@@ -21,6 +21,8 @@
     if(slope > 0.45) c = mixc(c, ROCK, clamp((slope - 0.45) / 0.5, 0, 0.85));
     c = [c[0] * shadeK, c[1] * shadeK, c[2] * shadeK];
     if(WB){ const u = WB.urbanAmt(x, z); if(u > 0.05) c = mixc(c, URBAN, clamp(u * 0.9, 0, 0.9)); }
+    if(R && R.plaza && R.plaza(x, z)) c = [186, 182, 172];
+    if(R && R.lot && R.lot(x, z)) c = [122, 124, 128];
     if(R){ const cr = R.corridor(x, z, false); if(cr && cr.d <= cr.hw + 0.3) c = cr.br ? BRIDGE : cr.cls >= 4 ? FREEWAY : cr.cls === 0 ? mixc(c, [150, 134, 104], 0.8) : ASPHALT; }
     if(WB && WB.inside(x, z, 0)) c = ROOF;
     return c;

@@ -25,7 +25,7 @@
   /* ---------------- ground ---------------- */
   /* h = ground height, ny = the surface normal's y (1 flat … 0 vertical): forests stop at the tree line (~60-105 m up) and on steep faces */
   const built = (x, z) => T.beta ? 0 : L.builtAt(x, z);       // the empty Westnida map has no built-up land
-  function noTree(x, z){ const R = T.roadsMod && T.roadsMod(), c = R && R.corridor(x, z, true); return !!(c && c.d < c.hw + 4); }
+  function noTree(x, z){ const R = T.roadsMod && T.roadsMod(), c = R && R.corridor(x, z, true); return !!(c && c.d < c.hw + 4) || !!(T.beta && R && R.lot(x, z)); }
   function forestAmt(x, z, b, h, ny){ if(T.veg) return Math.min(1, T.veg.density(x, z) / 40); let f = sm(0.5, 0.7, T.vn(x / 70 + 40, z / 70 + 13)) * (1 - sm(0.04, 0.3, b)); if(h !== undefined) f *= (1 - sm(55, 105, h)) * sm(0.62, 0.82, ny === undefined ? 1 : ny); return f; }
   function groundColor(x, z, b, h, ny, lr){
     if(lr !== undefined && lr < 5 && T.onPier(x, z)) return shade([158, 120, 82], 0.9 + 0.12 * (Math.floor(z * 1.6) % 2));                                       // the pier's boards
@@ -43,6 +43,8 @@
       const line = 150 + 34 * (T.vn(x / 85 + 1, z / 85 + 14) - 0.5), snow = T.beta ? 0 : sm(line, line + 30, hn) * sm(0.5, 0.78, y); if(snow > 0.01){ c = mix(c, C.snow, snow); k = (0.86 + 0.14 * n1 + 0.04 * n2) * (0.93 + 0.1 * T.vn(x / 2.5 + 4, z / 7 + 1)); }   // wind-sculpted ripples
     }
     if(lr !== undefined && (T.veg ? (lr < 0.9 || T.veg.beach(x, z)) : lr < 5)){ const sand = T.veg ? 1 : 1 - sm(1.4, 5, lr); c = mix(c, lr < 0.9 ? C.wet : C.sand, sand); k = lr < 0.9 ? 0.86 : 0.94 + 0.08 * n2; }   // beach: wet sand at the waterline, dry sand above
+    if(T.beta && T.roadsMod && T.roadsMod() && T.roadsMod().lot(x, z)) c = [84, 86, 90];          // parking lot / apron
+    else if(T.beta && T.roadsMod && T.roadsMod() && T.roadsMod().plaza(x, z)) c = [168, 165, 158];          // plazas and wide paving
     if(T.beta && T.roadsMod){ const R = T.roadsMod(), rc = R && R.corridor(x, z, true); if(rc && rc.d < rc.hw + 4){ c = mix(c, [112, 106, 94], 0.85 * (1 - sm(rc.hw, rc.hw + 4, rc.d))); k = 0.95; } }       // gravel verge along every road
     return shade(c, k);
   }
@@ -190,7 +192,7 @@
 
   /* BETA MAP roads (roads.js): continuous pavement that follows the terrain, with the width measured on the reference map. Lanes follow from the width (1+1 ... 4+4), a concrete median on the widest highways,
      lane lines, shoulders, bridges over water / valleys / lesser roads. Each ~8 m segment belongs to the chunk holding its middle; cross-sections are computed per sample, so neighbouring segments (and chunks) meet exactly. */
-  const R_ASPH = '#3b3d41', R_PATH = '#8d7f66', R_SHLD = '#6c6c68', R_WHT = '#e9e9e3', R_YEL = '#e3b524', R_CONC = '#aaa9a3', R_RAIL = '#c8c6be', R_UNDER = '#6a6965', R_GRAV = '#7a705f', clamp01 = v => Math.max(0, Math.min(1, v)), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), RDY = [0.03, 0.06, 0.1, 0.14, 0.16];          // the ribbon hugs the ground mesh at EVERY level of detail (it used to be lifted 1-2.6 m far away: roads hovered)
+  const R_ASPH = '#3b3d41', R_PATH = '#8d7f66', R_SHLD = '#6c6c68', R_WHT = '#e9e9e3', R_YEL = '#e3b524', R_CONC = '#aaa9a3', R_RAIL = '#c8c6be', R_UNDER = '#6a6965', R_GRAV = '#7a705f', R_WALK = '#b4b2ac', clamp01 = v => Math.max(0, Math.min(1, v)), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), RDY = [0.03, 0.06, 0.1, 0.14, 0.16];          // the ribbon hugs the ground mesh at EVERY level of detail (it used to be lifted 1-2.6 m far away: roads hovered)
   function betaRoads(mb, x0, z0, lod){
     const R = T.roadsMod && T.roadsMod(); if(!R) return; const inC = (x, z) => x >= x0 && x < x0 + CH && z >= z0 && z < z0 + CH, GR = GRID0;
     /* the ground mesh exactly as terrain() built it (two triangles per cell, diagonal b-c) */
@@ -215,8 +217,9 @@
         /* offset functions: a strip is given as (k) => offset at the start (k=0) / end (k=1) of the piece */
         const P = (k, off, up) => { const ox = px[k] + nx[k] * off, oz = pz[k] + nz[k] * off; let y = py[k] + dy; if(!bridge){ const my = meshY(ox, oz) + 0.025 * (lod + 1); if(my > y) y = my; } return [ox, y + (up || 0), oz]; };
         const O = (f, k) => typeof f === 'function' ? f(k) : f;
-        const strip = (fa, fb, col, up) => mb.quad(P(0, O(fa, 0), up), P(1, O(fa, 1), up), P(1, O(fb, 1), up), P(0, O(fb, 0), up), [0, 1, 0], col);
-        const wall = (fo, up0, up1, side, col) => mb.quad(P(0, O(fo, 0), up0), P(1, O(fo, 1), up0), P(1, O(fo, 1), up1), P(0, O(fo, 0), up1), [nx[0] * side, 0, nz[0] * side], col);
+        const onOther = (fa, fb) => { if(bridge && false) return false; const a0 = P(0, O(fa, 0), 0), a1 = P(1, O(fa, 1), 0), b0 = P(0, O(fb, 0), 0), b1 = P(1, O(fb, 1), 0); return R.covered((a0[0] + a1[0] + b0[0] + b1[0]) / 4, (a0[2] + a1[2] + b0[2] + b1[2]) / 4, (py[0] + py[1]) / 2, e.id); };
+        const strip = (fa, fb, col, up) => { if(col !== surf && col !== R_WALK && onOther(fa, fb)){ if(col !== R_SHLD) return; col = surf; } mb.quad(P(0, O(fa, 0), up), P(1, O(fa, 1), up), P(1, O(fb, 1), up), P(0, O(fb, 0), up), [0, 1, 0], col); };
+        const wall = (fo, up0, up1, side, col) => { if(up1 > 0 && onOther(fo, fo)) return; mb.quad(P(0, O(fo, 0), up0), P(1, O(fo, 1), up0), P(1, O(fo, 1), up1), P(0, O(fo, 0), up1), [nx[0] * side, 0, nz[0] * side], col); };
         const HW = k => hwk[k], NHW = k => -hwk[k];
         /* an embankment skirt down to the ground mesh on both sides (>= 0.45 m, deeper where the road is on a fill): no daylight under a ribbon, whatever the level of detail */
         const skirt = side => { const o = k => side * hwk[k], A0 = P(0, o(0), 0), A1 = P(1, o(1), 0), d0 = Math.max(0.45, A0[1] - meshY(A0[0], A0[2]) + 0.3), d1 = Math.max(0.45, A1[1] - meshY(A1[0], A1[2]) + 0.3), dd = Math.min(7, Math.max(d0, d1));
@@ -232,6 +235,7 @@
           strip(k => NEG(k) + 0.12, k => NEG(k) + 0.3, R_WHT, 0.02); strip(k => EG(k) - 0.3, k => EG(k) - 0.12, R_WHT, 0.02);
           if(i % 3 !== 2) for(let j = 1; j < nL; j++){ const o = k => MD(k) + j * lwk[k]; strip(k => o(k) - 0.1, k => o(k) + 0.1, R_WHT, 0.02); strip(k => -o(k) - 0.1, k => -o(k) + 0.1, R_WHT, 0.02); }          // dashed lane lines (lanes widen / narrow smoothly with the road)
         }
+        if(e.walkSides && !bridge && lod <= 1){ for(const [bit, sg] of [[1, 1], [2, -1]]) if(e.walkSides & bit){ const a = k => sg * (hwk[k] + 0.05), b = k => sg * (hwk[k] + 2.4); if(!onOther(a, b)){ if(sg > 0) strip(a, b, R_WALK, 0.1); else strip(b, a, R_WALK, 0.1); } } }          // sidewalks, where the reference has them
         if(!bridge){ skirt(-1); skirt(1); }          // an edge skirt: no daylight between the ribbon and the verge
         if(bridge){ wall(NHW, 0, -1.4, -1, R_CONC); wall(HW, 0, -1.4, 1, R_CONC); mb.quad(P(0, -hwk[0], -1.4), P(0, hwk[0], -1.4), P(1, hwk[1], -1.4), P(1, -hwk[1], -1.4), [0, -1, 0], R_UNDER);
           const rl = k => hwk[k] - 0.05, rl2 = k => hwk[k] - 0.2; wall(rl, 0, 0.95, 1, R_RAIL); wall(rl2, 0, 0.95, -1, R_RAIL); strip(rl2, rl, R_RAIL, 0.95); wall(k => -rl(k), 0, 0.95, -1, R_RAIL); wall(k => -rl2(k), 0, 0.95, 1, R_RAIL); strip(k => -rl(k), k => -rl2(k), R_RAIL, 0.95);

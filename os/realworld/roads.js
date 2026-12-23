@@ -50,7 +50,7 @@
   function trace(D){
     const out = [], nE = D.rm.length / 4;
     for(let e = 0; e < nE; e++){
-      const off = D.rm[e * 4], cnt = D.rm[e * 4 + 1], w = Math.max(3.4, Math.min(48, D.rm[e * 4 + 2] / 10)), cream = D.rm[e * 4 + 3], pts = [], pw = []; for(let k = 0; k < cnt; k++){ pts.push([D.rp[(off + k) * 2] / 2, D.rp[(off + k) * 2 + 1] / 2]); pw.push(D.rw ? D.rw[off + k] / 4 : w); }
+      const off = D.rm[e * 4], cnt = D.rm[e * 4 + 1], w = Math.max(3.4, Math.min(48, D.rm[e * 4 + 2] / 10)), cream = D.rm[e * 4 + 3] & 3, walkSides = D.rm[e * 4 + 3] >> 2, pts = [], pw = []; for(let k = 0; k < cnt; k++){ pts.push([D.rp[(off + k) * 2] / 2, D.rp[(off + k) * 2 + 1] / 2]); pw.push(D.rw ? D.rw[off + k] / 4 : w); }
       for(let g = 0; g < 3 && !D.exact && pts.length > 4 && turn(pts[0], pts[1], pts[2]) > 0.8; g++){ pts.shift(); pw.shift(); }                 // trace hooks at a road's ends (skeleton junction artefacts)
       for(let g = 0; g < 3 && !D.exact && pts.length > 4 && turn(pts[pts.length - 3], pts[pts.length - 2], pts[pts.length - 1]) > 0.8; g++){ pts.pop(); pw.pop(); }
       for(let g = 0, k = 1; g < 40 && !D.exact && k < pts.length - 1; ){ if(turn(pts[k - 1], pts[k], pts[k + 1]) > 1.45){ pts.splice(k, 1); pw.splice(k, 1); k = Math.max(1, k - 1); g++; } else k++; }          // spikes and hairpins in the trace are junction artefacts, not roads
@@ -61,7 +61,7 @@
       let Wm = null; if(D.rw && cream !== 2){                                                                                        // measured width per point -> per resampled sample (by arc-length fraction)
         const cl = [0]; for(let k = 1; k < pts.length; k++) cl.push(cl[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1])); const rl = [0]; for(let k = 1; k < n; k++) rl.push(rl[k - 1] + Math.hypot(X[k] - X[k - 1], Z[k] - Z[k - 1])); Wm = new Float32Array(n);
         for(let k = 0, j = 0; k < n; k++){ const tt = rl[n - 1] > 0 ? rl[k] / rl[n - 1] * cl[cl.length - 1] : 0; while(j < cl.length - 2 && cl[j + 1] < tt) j++; const f = cl[j + 1] > cl[j] ? clamp((tt - cl[j]) / (cl[j + 1] - cl[j]), 0, 1) : 0; Wm[k] = clamp(pw[j] + (pw[j + 1] - pw[j]) * f, 3.4, 48); } } if(cream !== 2) for(let pass = 0; pass < 3; pass++){ const ox = Float64Array.from(X), oz = Float64Array.from(Z); for(let i = 1; i < n - 1; i++){ X[i] = 0.25 * ox[i - 1] + 0.5 * ox[i] + 0.25 * ox[i + 1]; Z[i] = 0.25 * oz[i - 1] + 0.5 * oz[i] + 0.25 * oz[i + 1]; } }       // rounds off the angular corners of the trace
-      out.push({ id: out.length, w, cream, rwy: cream === 2, Wm, X, Z, n, snapTo: [new Set(), new Set()], nodes: [] });
+      out.push({ id: out.length, w, cream, walkSides, rwy: cream === 2, Wm, X, Z, n, snapTo: [new Set(), new Set()], nodes: [] });
     }
     return D.exact ? out : dedupe(splitByClass(out));
   }
@@ -235,7 +235,7 @@
       for(let i = 0; i < n; i++){ const sg = shared(X[i], Z[i]), D = dd[i], rs = Math.max(5, Math.ceil(Math.max(0, D - sg) / 0.06 / SPACING)); H[i] = dk[i] ? D : dw[i] < rs ? sg + (D - sg) * (1 - sm(0, rs, dw[i])) : sg; }          // dry land: THE shared road surface; water: a deck with graded approaches
       if(b.rwy){ let s0 = 0; for(let i = 0; i < n; i++) s0 += raw[i]; const lv = Math.max(2.6, s0 / n); for(let i = 0; i < n; i++) H[i] = lv; }           // a runway is perfectly level and never a bridge
       const g = b.rwy ? { w, hw: w / 2, lanes: 0, lw: 0, med: 0, sh: 0, barrier: false, cls: 5, path: false, rwy: true, walk: 0 } : geoOf(w);
-      const edge = Object.assign({ id: b.id, n, X, Z, H, TX: new Float32Array(n), TZ: new Float32Array(n), BR: new Uint8Array(n), PAD: new Uint8Array(n), W: b.Wm ? Float32Array.from(b.Wm) : new Float32Array(n).fill(w), cream: b.cream, measured: !!b.Wm, raw, wet, x0: 1e9, z0: 1e9, x1: -1e9, z1: -1e9, nodes: b.nodes, snapTo: b.snapTo, geo: g }, g);
+      const edge = Object.assign({ id: b.id, n, X, Z, H, TX: new Float32Array(n), TZ: new Float32Array(n), BR: new Uint8Array(n), PAD: new Uint8Array(n), W: b.Wm ? Float32Array.from(b.Wm) : new Float32Array(n).fill(w), cream: b.cream, walkSides: b.walkSides, measured: !!b.Wm, raw, wet, x0: 1e9, z0: 1e9, x1: -1e9, z1: -1e9, nodes: b.nodes, snapTo: b.snapTo, geo: g }, g);
       EDGES.push(edge); tangents(edge);
     }
     NODES.forEach(nd => nd.mem.forEach(m => { const e = EDGES[m.e]; if(m.s === 0 || m.s === e.n - 1) m.s = clamp(m.s, 0, e.n - 1); }));
@@ -398,11 +398,28 @@
       if(Math.hypot(x - ax - dx * t, z - az - dz * t) < e.W[i] / 2 + r) return true; }
     return false;
   }
+  /* is (x, z) on the asphalt of ANOTHER road at about height y? (its lines, kerbs and shoulders must not be painted across it) */
+  function covered(x, z, y, self){
+    if(!GRID) return false; const l = GRID.get(Math.floor(x / CELL) * 100003 + Math.floor(z / CELL)); if(!l) return false;
+    for(let q = 0; q < l.length; q += 2){ const e = EDGES[l[q]], i = l[q + 1]; if(e.id === self) continue; const ax = e.X[i], az = e.Z[i], dx = e.X[i + 1] - ax, dz = e.Z[i + 1] - az, t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+      if(Math.abs(e.H[i] + (e.H[i + 1] - e.H[i]) * t - y) > 1.5) continue; if(Math.hypot(x - ax - dx * t, z - az - dz * t) < e.W[i] / 2 - 0.5) return true; }
+    return false;
+  }
+  /* parking lots / aprons (import_roads.py): paved ground, not road. Runs [row, x0, x1] on a 4 m grid. */
+  let PLAZA = null;
+  const runsAt = (map, D, x, z) => { const l = map.get(Math.floor((z - D.oz) / 4)); if(!l) return false; const c = (x - D.ox) / 4; for(let i = 0; i < l.length; i += 2) if(c >= l[i] && c < l[i + 1]) return true; return false; };
+  const runMap = a => { const m = new Map(); for(let i = 0; i < a.length; i += 3){ let l = m.get(a[i]); if(!l){ l = []; m.set(a[i], l); } l.push(a[i + 1], a[i + 2]); } return m; };
+  function plaza(x, z){ const D = dataOf(); if(!D || !D.plaza) return false; if(!PLAZA) PLAZA = runMap(D.plaza); return runsAt(PLAZA, D, x, z); }
+  let LOTS = null;
+  function lot(x, z){
+    const D = dataOf(); if(!D || !D.lots) return false; if(!LOTS){ LOTS = new Map(); for(let i = 0; i < D.lots.length; i += 3){ let l = LOTS.get(D.lots[i]); if(!l){ l = []; LOTS.set(D.lots[i], l); } l.push(D.lots[i + 1], D.lots[i + 2]); } }
+    const l = LOTS.get(Math.floor((z - D.oz) / 4)); if(!l) return false; const c = (x - D.ox) / 4; for(let i = 0; i < l.length; i += 2) if(c >= l[i] && c < l[i + 1]) return true; return false;
+  }
   function locate(x, z){
     const p = probe(x, z, false); if(!p) return null; const a = p[0], e = a.e, nx = -e.TZ[a.i], nz = e.TX[a.i], off = (x - a.px) * nx + (z - a.pz) * nz;
     return { e: e.id, i: a.i, t: a.t, x: a.px, z: a.pz, h: a.h, d: a.d, off, side: off >= 0 ? 1 : -1, hw: a.hw, walk: e.geo.walk, cls: e.cls };
   }
   const frame = (e, i, off) => { const nx = -e.TZ[i], nz = e.TX[i]; return [e.X[i] + nx * off, e.H[i], e.Z[i] + nz * off]; };
   const near = (x0, z0, x1, z1) => EDGES ? EDGES.filter(e => e.x1 + e.hwMax > x0 && e.x0 - e.hwMax < x1 && e.z1 + e.hwMax > z0 && e.z0 - e.hwMax < z1) : [];
-  return { init, blocked, corridor, locate, deckAt, surface: shared, junctions, get JUNCTIONS(){ return JUNCS; }, frame, near, geoOf, get EDGES(){ return EDGES; }, get NODES(){ return NODES; }, get OVERPASSES(){ return OVERS; }, clearance: o => hAt(EDGES[o.u], o.su) - hAt(EDGES[o.l], o.sl), DECK, SPACING, CLEAR, GRADE, PLAT, ready: () => !!EDGES };
+  return { init, covered, plaza, lot, blocked, corridor, locate, deckAt, surface: shared, junctions, get JUNCTIONS(){ return JUNCS; }, frame, near, geoOf, get EDGES(){ return EDGES; }, get NODES(){ return NODES; }, get OVERPASSES(){ return OVERS; }, clearance: o => hAt(EDGES[o.u], o.su) - hAt(EDGES[o.l], o.sl), DECK, SPACING, CLEAR, GRADE, PLAT, ready: () => !!EDGES };
 });

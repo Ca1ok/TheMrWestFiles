@@ -26,7 +26,7 @@
         const tx0 = X0 + ti * step, tx1 = X0 + i1 * step, tz0 = Z0 + tj * step, tz1 = Z0 + j1 * step;
         if(R && R.EDGES) R.EDGES.forEach(e => { if(e.w < 13 || e.x1 < tx0 - 60 || e.x0 > tx1 + 60 || e.z1 < tz0 - 60 || e.z0 > tz1 + 60) return; const rwBase = e.hwMax || e.hw;
           for(let i = 0; i + 4 < e.n; i += 4){ const a = i, b = Math.min(e.n - 1, i + 4), mx = (e.X[a] + e.X[b]) / 2, mz = (e.Z[a] + e.Z[b]) / 2; if(mx < tx0 || mx >= tx1 || mz < tz0 || mz >= tz1) continue;
-            const rw = Math.max((e.W[a] + e.W[b]) / 4, 11), n0 = [-e.TZ[a], e.TX[a]], n1 = [-e.TZ[b], e.TX[b]], y0 = Math.max(e.H[a] - OFF, 0.15) + 2.2, y1 = Math.max(e.H[b] - OFF, 0.15) + 2.2, cc = e.cream ? [226, 214, 150] : e.w >= 18 ? [200, 190, 150] : [170, 160, 130];       // far roads: drawn wider than life so they read from kilometres away
+            const rw = Math.max((e.W[a] + e.W[b]) / 4, 11), n0 = [-e.TZ[a], e.TX[a]], n1 = [-e.TZ[b], e.TX[b]], y0 = Math.min(Math.max(e.H[a] - OFF, 0.15) + 2.2, e.H[a] - 0.7), y1 = Math.min(Math.max(e.H[b] - OFF, 0.15) + 2.2, e.H[b] - 0.7), cc = e.cream ? [226, 214, 150] : e.w >= 18 ? [200, 190, 150] : [170, 160, 130];       // far roads: drawn wider than life so they read from kilometres away
             mb.quad([e.X[a] + n0[0] * rw, y0, e.Z[a] + n0[1] * rw], [e.X[b] + n1[0] * rw, y1, e.Z[b] + n1[1] * rw], [e.X[b] - n1[0] * rw, y1, e.Z[b] - n1[1] * rw], [e.X[a] - n0[0] * rw, y0, e.Z[a] - n0[1] * rw], [0, 1, 0], cc); } });
         F.hs.push(gfx.upload(mb.finish())); }
       F.h = F.hs.length ? F.hs[0] : null; F.draw = () => { for(const h of F.hs) gfx.draw(h, 1, 1); }; F.done = true;

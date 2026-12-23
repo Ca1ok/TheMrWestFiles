@@ -9,8 +9,9 @@ from skimage.morphology import skeletonize
 here = os.path.dirname(os.path.abspath(__file__)); out = os.path.join(here, '../../os/realworld/westnida-data.js')
 S, W = 2.0, 10000
 N, pairs = {}, []
+PAVE = [f for f in sys.argv[1:] if f.endswith('.png')]
 SIG = [f for f in sys.argv[1:] if f.endswith('.geojson')]          # roads/traffic_signals.geojson
-for f in sorted([f for f in sys.argv[1:] if f not in SIG], key=os.path.basename):
+for f in sorted([f for f in sys.argv[1:] if f not in SIG and f not in PAVE], key=os.path.basename):
     j = json.load(open(f))
     for k, v in j.get('nodes', {}).items(): N[int(k)] = (v['x'], v['y'], v['z'])
     pairs.append(np.array([(e['from'], e['to']) for e in j.get('edges', [])], np.int64).reshape(-1, 2)); del j
@@ -20,6 +21,18 @@ px = np.stack([(P[:, 0] + 13000) / S, (11000 - P[:, 1]) / S], 1)          # nort
 seg = np.stack([px[E[:, 0]], px[E[:, 1]]], 1); seg = seg[np.linalg.norm(seg[:, 0] - seg[:, 1], axis=1) < 20]
 im = np.zeros((W, W), np.uint8); cv2.polylines(im, list(np.rint(seg).astype(np.int32)), False, 1, 1)
 im = cv2.morphologyEx(im, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+# sidewalks and plazas (tools: extract_pavement.py -> pavement_mask.png, same 2 m grid); pass the .png on the command line
+pave = None
+if PAVE:
+    from PIL import Image; Image.MAX_IMAGE_PIXELS = None
+    pave = (np.array(Image.open(PAVE[0])) > 0).astype(np.uint8)
+# SYSTEMATIC CLEAN-UP of the paving before tracing:
+#  1. pinholes under 1500 m2 (parking aisles, slivers between lanes) are filled, so they do not become little road loops
+hl, _ = ndimage.label(im == 0, np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]]))
+area = np.bincount(hl.ravel()); small = area < 1500 / (S * S); small[0] = False; im[small[hl]] = 1
+#  2. paving wider than 42 m in every direction is a parking lot / apron / yard, not a road
+lot = cv2.morphologyEx(im, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (21, 21)))
+del hl
 edt = cv2.distanceTransform(im, cv2.DIST_L2, 5)
 sk = np.pad(skeletonize(im > 0), 1)
 nb = ndimage.convolve(sk.astype(np.uint8), np.ones((3, 3), np.uint8), mode='constant') - sk
@@ -66,7 +79,7 @@ def merge(edges=None):
         A[1] = B[1]; A[2] = A[2] + B[2]; A[3] += B[3]; alive[j] = False
         at[B[1]] = [i if k == j else k for k in at[B[1]]]
     return [e for i, e in enumerate(edges) if alive[i]]
-for spur in (20, 45):          # dead-end stubs are artefacts of the mesh outline (and driveways)
+for spur in (20, 45, 60):          # dead-end stubs are artefacts of the mesh outline (and driveways)
     d = degrees(); edges = [e for e in edges if not (e[3] < spur and (d[e[0]] == 1) != (d[e[1]] == 1))]
     edges = merge()
 # short connectors are CONTRACTED (their two junctions become one), never just dropped: dropping them left gaps
@@ -99,6 +112,25 @@ def zs(rc, r=4.0):          # road heights found around a skeleton pixel (padded
 def same_level(a, b):
     u, v = zs(a), zs(b)
     return not len(u) or not len(v) or np.abs(u[:, None] - v[None, :]).min() < 3.0
+#  3. aisles inside a lot go, unless the network needs them to stay connected
+def inlot(e): return np.mean([lot[min(W - 1, max(0, r - 1)), min(W - 1, max(0, c - 1))] for r, c in e[2]]) > 0.6
+def onpave(e): return pave is not None and np.mean([pave[min(W - 1, max(0, r - 1)), min(W - 1, max(0, c - 1))] for r, c in e[2]]) > 0.65          # a walkway traced as a road
+def still_joined(adj, a, b, skip):
+    seen, todo = {a}, [a]
+    while todo and len(seen) < 400:
+        u = todo.pop()
+        for v, i in adj[u]:
+            if i == skip or i in gone: continue
+            if v == b: return True
+            if v not in seen: seen.add(v); todo.append(v)
+    return False
+adj = collections.defaultdict(list); gone = set()
+for i, e in enumerate(edges): adj[e[0]].append((e[1], i)); adj[e[1]].append((e[0], i))
+d = degrees()
+for i in sorted(range(len(edges)), key=lambda i: -edges[i][3]):
+    a, b, path, L = edges[i]
+    if L < 300 and (inlot(edges[i]) or onpave(edges[i])) and (a == b or d[a] == 1 or d[b] == 1 or still_joined(adj, a, b, i)): gone.add(i)
+print('lot aisles removed', len(gone)); edges = merge([e for i, e in enumerate(edges) if i not in gone])
 # NEAR MISSES: a dead end that stops just short of a road is carried on into it (split there, shared junction); separate groups may reach 40 m
 from scipy.spatial import cKDTree
 nid = max(pos) + 1
@@ -232,11 +264,37 @@ for a, b, path, L in edges:
     keep = cv2.approxPolyDP(pts.reshape(-1, 1, 2), 1.0, False).reshape(-1, 2)
     if len(keep) < 2: continue
     wid = np.array([min(40.0, max(4.5, float(edt[min(W - 1, max(0, int(round(y)))), min(W - 1, max(0, int(round(x))))]) * S * 2)) for x, y in keep])
-    wid = np.minimum(wid, np.percentile(wid, 60) * 1.25)          # junction mouths are not road width
+    m = float(np.median(wid)); wid = np.full(len(wid), 6.0 if m < 7.5 else 9.0 if m < 11.5 else 13.0 if m < 16 else 18.0 if m < 22 else 24.0)          # one steady width per road (junction mouths and ragged paving made it lumpy)
     off = len(rp) // 2
     for (x, y), w in zip(keep, wid):
         rp += [int(round((x * S - 13000 + S / 2) * 2)), int(round((y * S - 11000 + S / 2) * 2))]; rw.append(int(round(w * 4)))
-    med = float(np.median(wid)); rm += [off, len(keep), int(round(med * 10)), 0]; km += L / 1000
+    med = float(np.median(wid)); walk = 0
+    if pave is not None:          # a sidewalk on a side where the reference has paving beside the road
+        hit = [0, 0]; tot = 0
+        for (x0, y0), (x1, y1) in zip(keep, keep[1:]):
+            dx, dy = x1 - x0, y1 - y0; l = math.hypot(dx, dy)
+            if not l: continue
+            for t in np.arange(0.5, l, 3.0):
+                mx, my = x0 + dx * t / l, y0 + dy * t / l; tot += 1
+                for side, sg in ((0, 1), (1, -1)):
+                    nx_, ny_ = -dy / l * sg, dx / l * sg
+                    for off_ in (1.0, 3.0, 5.0):
+                        cx_, cy_ = int(mx + nx_ * (med / 2 + off_) / S), int(my + ny_ * (med / 2 + off_) / S)
+                        if 0 <= cx_ < W and 0 <= cy_ < W and pave[cy_, cx_]: hit[side] += 1; break
+        walk = sum(1 << s for s in (0, 1) if tot and hit[s] / tot > 0.45)
+    rm += [off, len(keep), int(round(med * 10)), walk << 2]; km += L / 1000
+lm = lot[1::2, 1::2]; lots = []
+for r in range(lm.shape[0]):
+    d_ = np.flatnonzero(np.diff(np.concatenate([[0], lm[r], [0]]).astype(np.int8)))
+    for a_, b_ in zip(d_[::2], d_[1::2]): lots += [r, a_, b_]
+print('lot runs', len(lots) // 3)
+plaza = []
+if pave is not None:
+    pm = cv2.morphologyEx(pave, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))[1::2, 1::2]
+    for r in range(pm.shape[0]):
+        d_ = np.flatnonzero(np.diff(np.concatenate([[0], pm[r], [0]]).astype(np.int8)))
+        for a_, b_ in zip(d_[::2], d_[1::2]): plaza += [r, a_, b_]
+    print('plaza runs', len(plaza) // 3, 'roads with sidewalks', sum(1 for k in rm[3::4] if k), 'of', len(rm) // 4)
 old = open(out).read()
 heads = sorted({(round(h[0]), round(-h[1])) for f in SIG for q in json.load(open(f))['features'] for h in q['properties']['signal_heads']})
 if not SIG: heads = json.loads((re.search(r'signals: (\[.*?\]),\n', old) or [0, '[]'])[1])
@@ -249,7 +307,9 @@ open(out, 'w').write("""/* REALWORLD - westnida-data - GENERATED by tools/westni
   return { on: true, exact: true, M: 1, cell: 40, nx: 500, nz: 500, ox: -13000, oz: -11000, rp: new Int16Array(dec('%s').buffer), rm: new Uint32Array(dec('%s').buffer), rw: dec('%s'), airports: [],
     signals: %s,
     over: %s,
+    lots: new Uint16Array(dec('%s').buffer),
+    plaza: new Uint16Array(dec('%s').buffer),
     regions: %s };
 });
-""" % (b64(rp, '<i2'), b64(rm, '<u4'), b64(rw, 'u1'), json.dumps(heads, separators=(',', ':')), json.dumps(over, separators=(',', ':')), regions))
+""" % (b64(rp, '<i2'), b64(rm, '<u4'), b64(rw, 'u1'), json.dumps(heads, separators=(',', ':')), json.dumps(over, separators=(',', ':')), b64(lots, '<u2'), b64(plaza, '<u2'), regions))
 print(out, os.path.getsize(out), 'bytes;', len(rm) // 4, 'roads,', len(rp) // 2, 'points,', round(km), 'km')
