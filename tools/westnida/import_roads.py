@@ -12,10 +12,10 @@ N, pairs = {}, []
 SIG = [f for f in sys.argv[1:] if f.endswith('.geojson')]          # roads/traffic_signals.geojson
 for f in sorted([f for f in sys.argv[1:] if f not in SIG], key=os.path.basename):
     j = json.load(open(f))
-    for k, v in j.get('nodes', {}).items(): N[int(k)] = (v['x'], v['y'])
+    for k, v in j.get('nodes', {}).items(): N[int(k)] = (v['x'], v['y'], v['z'])
     pairs.append(np.array([(e['from'], e['to']) for e in j.get('edges', [])], np.int64).reshape(-1, 2)); del j
 E = np.concatenate(pairs); idx = np.full(max(max(N), int(E.max())) + 1, -1, np.int64); idx[np.fromiter(N.keys(), np.int64)] = np.arange(len(N))
-P = np.array(list(N.values())); E = idx[E]; E = E[(E >= 0).all(1)]
+P3 = np.array(list(N.values())); P = P3[:, :2]; E = idx[E]; E = E[(E >= 0).all(1)]
 px = np.stack([(P[:, 0] + 13000) / S, (11000 - P[:, 1]) / S], 1)          # north-up: game z = -y
 seg = np.stack([px[E[:, 0]], px[E[:, 1]]], 1); seg = seg[np.linalg.norm(seg[:, 0] - seg[:, 1], axis=1) < 20]
 im = np.zeros((W, W), np.uint8); cv2.polylines(im, list(np.rint(seg).astype(np.int32)), False, 1, 1)
@@ -92,6 +92,13 @@ def find(a):
 for e in edges: par[find(e[0])] = find(e[1])
 comp = collections.Counter()
 for e in edges: comp[find(e[0])] += e[3]
+from scipy.spatial import cKDTree
+ztree = cKDTree(px); ZZ = P3[:, 2]
+def zs(rc, r=4.0):          # road heights found around a skeleton pixel (padded row, col)
+    return ZZ[ztree.query_ball_point((rc[1] - 1, rc[0] - 1), r / S)]
+def same_level(a, b):
+    u, v = zs(a), zs(b)
+    return not len(u) or not len(v) or np.abs(u[:, None] - v[None, :]).min() < 3.0
 # NEAR MISSES: a dead end that stops just short of a road is carried on into it (split there, shared junction); separate groups may reach 40 m
 from scipy.spatial import cKDTree
 nid = max(pos) + 1
@@ -111,6 +118,7 @@ for reach, other_only in ((16.0, False), (40.0, True)):
                 if j == i or (other_only and find(edges[j][0]) == find(n)): continue
                 v = XY[r] - p0; dist = np.linalg.norm(v)
                 if dist > 4 and v @ head / dist < 0.2: continue
+                if not same_level(p0, XY[r]): continue
                 if best is None or dist < best[0]: best = (dist, j, k)
             if best: links.append((n, p0, best[1], best[2])); par[find(n)] = find(edges[best[1]][0])
     for n, p0, j, k in links:
@@ -134,6 +142,83 @@ for reach, other_only in ((16.0, False), (40.0, True)):
     for e in edges: e[3] = length(e[2])
     edges = merge(edges)
     print('linked', len(cuts.get('l', [])), 'dead ends within', reach, 'm')
+# OVERPASSES: tracing is flat, so a road over a road came out as a junction. Where a junction has two road heights more than 3.5 m apart, pair up the arms that run straight through
+# at the same height and let the pairs cross without a junction; the game raises the recorded upper one (ramps, deck, collisions).
+ztree2 = ztree; over = []
+def arm_path(e, end): return e[2] if end == 0 else e[2][::-1]
+def arm_at(path, dist):
+    acc = 0.0
+    for u, v in zip(path, path[1:]):
+        acc += S * math.hypot(u[0] - v[0], u[1] - v[1])
+        if acc >= dist: return v
+    return path[-1]
+at = collections.defaultdict(list)
+for i, e in enumerate(edges): at[e[0]].append((i, 0)); at[e[1]].append((i, 1))
+def spread(n):
+    h = np.sort(zs((pos[n][0], pos[n][1]), 10.0)); return len(h) > 1 and np.diff(h).max() > 3.5
+stacked = [n for n in at if len(at[n]) >= 3 and spread(n)]
+sset = set(stacked); up = {}
+def uroot(a):
+    while up.setdefault(a, a) != a: up[a] = up[up[a]]; a = up[a]
+    return a
+for e in edges:
+    if (e[0] in sset and e[1] in sset and e[3] < 60) or ((e[0] in sset or e[1] in sset) and e[3] < 22): up[uroot(e[0])] = uroot(e[1])
+clusters = collections.defaultdict(list)
+roots = {uroot(q) for q in stacked}
+for n in list(at):
+    if uroot(n) in roots: clusters[uroot(n)].append(n)
+drop, joins, done = set(), [], set()
+why = collections.Counter()
+for members in clusters.values():
+    mem = set(members); inner = {i for n in mem for i, _ in at[n] if edges[i][0] in mem and edges[i][1] in mem and edges[i][3] < 60}
+    arms = [(i, end) for n in mem for i, end in at[n] if i not in inner]
+    if len(arms) < 4 or len(arms) > 10 or any(i in done for i, _ in arms) or len({i for i, _ in arms}) != len(arms): why['arms%d'%min(len(arms),11)] += 1; continue
+    centre = np.mean([pos[n] for n in mem], 0); info = []
+    for i, end in arms:
+        path = arm_path(edges[i], end); q = np.array(arm_at(path, 28.0), float); v = q - centre; h = zs(q, 6.0)
+        if not len(h) or not np.linalg.norm(v): break
+        info.append((v / np.linalg.norm(v), float(np.median(h))))
+    if len(info) != len(arms): why['noz'] += 1; continue
+    cand = sorted((info[a][0] @ info[b][0] + 0.05 * abs(info[a][1] - info[b][1]), a, b) for a in range(len(arms)) for b in range(a + 1, len(arms))
+                  if info[a][0] @ info[b][0] < -0.55 and abs(info[a][1] - info[b][1]) < 3.5)
+    used_a, pairs = set(), []
+    for _, a, b in cand:
+        if a not in used_a and b not in used_a: pairs.append((a, b)); used_a |= {a, b}
+    if len(pairs) < 2: why['pairs'] += 1; continue
+    level = [(info[a][1] + info[b][1]) / 2 for a, b in pairs]
+    if max(level) - min(level) < 3.5: why['level'] += 1; continue
+    hi, lo = int(np.argmax(level)), int(np.argmin(level))
+    done |= {i for i, _ in arms}; drop |= inner
+    rest = [k for k in range(len(arms)) if k not in used_a]
+    ends = {}
+    for pi, (a, b) in enumerate(pairs):
+        ha = [arm_at(arm_path(edges[arms[k][0]], arms[k][1]), 14.0) for k in (a, b)]
+        ends[pi] = ha
+    cuts = {}
+    for k, (i, end) in enumerate(arms):          # trim each arm back 14 m from the old junction
+        path = arm_path(edges[i], end); cut = arm_at(path, 14.0); cuts[k] = path[path.index(cut):]
+    for pi, (a, b) in enumerate(pairs):
+        mine = [r for r in rest if min(range(len(pairs)), key=lambda q: abs(level[q] - info[r][1])) == pi]
+        if mine:          # side arms stay joined to the road on their own level
+            m = (cuts[a][0][0] + cuts[b][0][0]) // 2, (cuts[a][0][1] + cuts[b][0][1]) // 2
+            joins.append((arms, pi, [a, b] + mine, m, cuts))
+        else: joins.append((arms, pi, [a, b], None, cuts))
+    a, b = pairs[hi]; d = np.array(cuts[b][0], float) - np.array(cuts[a][0], float); d /= np.linalg.norm(d) or 1
+    over.append((int(round((centre[1] - 1) * S - 13000 + S / 2)), int(round((centre[0] - 1) * S - 11000 + S / 2)), round(float(d[1]), 3), round(float(d[0]), 3), round(level[hi] - level[lo], 1)))
+# apply: an arm may belong to two clusters' edges (one per end), so each was accepted only once above
+new_edges = []; repl = {}
+for arms, pi, ks, m, cuts in joins:
+    if m is None:
+        a, b = ks; (i, ei), (j, ej) = arms[a], arms[b]
+        na, nb_ = edges[i][1 - ei], edges[j][1 - ej]
+        new_edges.append([na, nb_, cuts[a][::-1] + cuts[b], 0]); repl[i] = repl[j] = True
+    else:
+        nid += 1; pos[nid] = np.array(m, float)
+        for k in ks:
+            i, end = arms[k]; new_edges.append([nid, edges[i][1 - end], [m] + cuts[k], 0]); repl[i] = True
+edges = [e for i, e in enumerate(edges) if i not in repl and i not in drop] + new_edges
+for e in edges: e[3] = length(e[2])
+print('overpasses', len(over), 'stacked', len(clusters), dict(why))
 par = {}
 for e in edges: par[find(e[0])] = find(e[1])
 comp = collections.Counter()
@@ -163,7 +248,8 @@ open(out, 'w').write("""/* REALWORLD - westnida-data - GENERATED by tools/westni
   const dec = s => { if(typeof Buffer !== 'undefined') return new Uint8Array(Buffer.from(s, 'base64')).slice(); const t = atob(s), u = new Uint8Array(t.length); for(let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return u; };
   return { on: true, exact: true, M: 1, cell: 40, nx: 500, nz: 500, ox: -13000, oz: -11000, rp: new Int16Array(dec('%s').buffer), rm: new Uint32Array(dec('%s').buffer), rw: dec('%s'), airports: [],
     signals: %s,
+    over: %s,
     regions: %s };
 });
-""" % (b64(rp, '<i2'), b64(rm, '<u4'), b64(rw, 'u1'), json.dumps(heads, separators=(',', ':')), regions))
+""" % (b64(rp, '<i2'), b64(rm, '<u4'), b64(rw, 'u1'), json.dumps(heads, separators=(',', ':')), json.dumps(over, separators=(',', ':')), regions))
 print(out, os.path.getsize(out), 'bytes;', len(rm) // 4, 'roads,', len(rp) // 2, 'points,', round(km), 'km')

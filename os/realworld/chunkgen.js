@@ -244,8 +244,8 @@
         if(lod > 2) return;
         if(under - base > 1.0 && (i % 3 === 0 || first || last)){
           mb.boxR(qx, qz, W / 2 - 0.25, 0.7, yaw, under - 1.15, under, R_CONC, R_CONC);                                                                             // the cross-beam
-          const cols = W < 9 ? [0] : W < 18 ? [-W / 4, W / 4] : [-W / 3, 0, W / 3], r = clamp(0.5 + 0.03 * W, 0.55, 1.35); for(const o of cols) mb.cyl(qx + ax * o, qz + az * o, base, under - 1.1, r, lod === 0 ? 12 : 8, R_CONC, R_CONC); }
-        if((first || last) && lod <= 1){ const sg = first ? -1 : 1, g = T.land(qx + tx0 * sg * 2, qz + tz0 * sg * 2); if(e.H[i] - g > 0.8) mb.boxR(qx + tx0 * sg * 1.2, qz + tz0 * sg * 1.2, W / 2 + 0.6, 1.3, yaw, Math.min(g, T.land(qx, qz)) - 0.5, e.H[i] - 0.2, R_CONC, R_CONC); }          // abutment
+          const cols = W < 9 ? [0] : W < 18 ? [-W / 4, W / 4] : [-W / 3, 0, W / 3], r = clamp(0.5 + 0.03 * W, 0.55, 1.35); for(const o of cols) if(!R.blocked(qx + ax * o, qz + az * o, r + 0.5, e.id, under - 2)) mb.cyl(qx + ax * o, qz + az * o, base, under - 1.1, r, lod === 0 ? 12 : 8, R_CONC, R_CONC); }
+        if((first || last) && lod <= 1){ const sg = first ? -1 : 1, g = T.land(qx + tx0 * sg * 2, qz + tz0 * sg * 2); const bx = qx + tx0 * sg * 1.2, bz = qz + tz0 * sg * 1.2; if(e.H[i] - g > 0.8 && ![-W / 2, -W / 4, 0, W / 4, W / 2].some(o => R.blocked(bx + ax * o, bz + az * o, 1.6, e.id, e.H[i] - 3))) mb.boxR(qx + tx0 * sg * 1.2, qz + tz0 * sg * 1.2, W / 2 + 0.6, 1.3, yaw, Math.min(g, T.land(qx, qz)) - 0.5, e.H[i] - 0.2, R_CONC, R_CONC); }          // abutment
       }
     });
     /* ---- junctions: one rounded asphalt polygon per intersection, stop lines and zebra crossings on the arms ---- */

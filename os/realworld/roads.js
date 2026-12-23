@@ -275,7 +275,7 @@
 
   /* ---------------- 3. crossings without a junction: at-grade nodes or grade separations ---------------- */
   function findCrossings(){
-    const cg = new Map(), cs = 64, sep = [], flat = [], seen = new Map();
+    const cg = new Map(), cs = 64, sep = [], flat = [], seen = new Map(), D = dataOf(), OV = D.exact ? (D.over || []) : null;          // exact data says where the overpasses are and which road is on top: [x, z, dirX, dirZ, gap]
     for(const e of EDGES){ if(e.rwy) continue; for(let i = 0; i < e.n - 1; i++){ const mx = (e.X[i] + e.X[i + 1]) / 2, mz = (e.Z[i] + e.Z[i + 1]) / 2, k = Math.floor(mx / cs) * 100003 + Math.floor(mz / cs); let l = cg.get(k); if(!l){ l = []; cg.set(k, l); } l.push(e.id, i); } }
     for(const A of EDGES){ if(A.rwy) continue;
       for(let i = 0; i < A.n - 1; i++){ const mx = (A.X[i] + A.X[i + 1]) / 2, mz = (A.Z[i] + A.Z[i + 1]) / 2, cx = Math.floor(mx / cs), cz = Math.floor(mz / cs);
@@ -288,8 +288,11 @@
             if(A.snapTo[0].has(Bq.id) && sA < 2.4 || A.snapTo[1].has(Bq.id) && sA > A.n - 3.4 || Bq.snapTo[0].has(A.id) && sB < 2.4 || Bq.snapTo[1].has(A.id) && sB > Bq.n - 3.4) continue;     // that is the junction itself
             const px = ax + (bx - ax) * t, pz = az + (bz - az) * t, key = A.id * 30011 + Bq.id; let prev = seen.get(key); if(!prev){ prev = []; seen.set(key, prev); } if(prev.some(p => Math.hypot(p[0] - px, p[1] - pz) < 40)) continue; prev.push([px, pz]);
             const hi = rankOf(A) >= rankOf(Bq) ? A : Bq, lo = hi === A ? Bq : A, sHi = hi === A ? sA : sB, sLo = hi === A ? sB : sA, fw = hi.cls === 4 && lo.cls === 4, sepOK = hi.w >= 15 && (fw || lo.w < 15 || lo.w < hi.w - 1 || (hi.cream && !lo.cream));
+            if(OV){ const o = OV.find(v => Math.abs(v[0] - px) < 22 && Math.abs(v[1] - pz) < 22);
+              if(o){ const al = e => { const s = e === A ? i : j, dx = e.X[s + 1] - e.X[s], dz = e.Z[s + 1] - e.Z[s]; return Math.abs(dx * o[2] + dz * o[3]) / (Math.hypot(dx, dz) || 1); }, U = al(A) >= al(Bq) ? A : Bq, L = U === A ? Bq : A;
+                sep.push({ U, L, sU: U === A ? sA : sB, sL: U === A ? sB : sA, hwL: L.w / 2, x: px, z: pz, cosA }); continue; } }
             const hA = hAt(A, sA), hB = hAt(Bq, sB), bigGap = Math.abs(hA - hB) > 4;                       // roads whose ground differs by more than 4 m cannot meet at grade: one passes over the other
-            if(sepOK || bigGap){ let U = bigGap ? (hA > hB ? A : Bq) : fw ? (A.id < Bq.id ? A : Bq) : hi; const pk = 'o' + key; let po = seen.get(pk); if(!po){ po = []; seen.set(pk, po); } const same = po.find(p => Math.hypot(p.x - px, p.z - pz) < 600); if(same && !bigGap) U = same.U === A.id ? A : Bq; else po.push({ x: px, z: pz, U: U.id });          // one road stays on top along a stretch where two roads keep crossing
+            if(!OV && (sepOK || bigGap)){ let U = bigGap ? (hA > hB ? A : Bq) : fw ? (A.id < Bq.id ? A : Bq) : hi; const pk = 'o' + key; let po = seen.get(pk); if(!po){ po = []; seen.set(pk, po); } const same = po.find(p => Math.hypot(p.x - px, p.z - pz) < 600); if(same && !bigGap) U = same.U === A.id ? A : Bq; else po.push({ x: px, z: pz, U: U.id });          // one road stays on top along a stretch where two roads keep crossing
               const L = U === A ? Bq : A, sUc = U === A ? sA : sB, nearNode = !bigGap && U.nodes.some(id => { const nd = NODES[id]; const m = nd.mem.find(q => q.e === U.id); return nd.kind !== 'X' && m && Math.abs(m.s - sUc) < 4; });          // a crossing right next to a junction of the upper road is a junction complex, not an overpass: lifting would tear the junction apart
               if(!nearNode) sep.push({ U, L, sU: U === A ? sA : sB, sL: U === A ? sB : sA, hwL: L.w / 2, x: px, z: pz, cosA }); else { const nd = { id: NODES.length, kind: 'X', x: px, z: pz, mem: [{ e: hi.id, s: hi === A ? sA : sB }, { e: lo.id, s: hi === A ? sB : sA }], major: hi.id, minor: lo.id, cosA }; NODES.push(nd); hi.nodes.push(nd.id); lo.nodes.push(nd.id); flat.push(nd); } }          // the ground decides who is on top when it differs a lot, else the bigger road
             else { const nd = { id: NODES.length, kind: 'X', x: px, z: pz, mem: [{ e: hi.id, s: sHi }, { e: lo.id, s: sLo }], major: hi.id, minor: lo.id, cosA }; NODES.push(nd); hi.nodes.push(nd.id); lo.nodes.push(nd.id); flat.push(nd); }
@@ -388,11 +391,18 @@
     for(const a of p){ if(!a || !a.br || a.sc > 0.35) continue; if(a.h > y + 0.6) continue; if(!best || a.h > best.h) best = a; }
     if(!best) return null; const e = best.e, i = best.i, nx = -e.TZ[i], nz = e.TX[i]; return { h: best.h, hw: best.hw, off: (x - best.px) * nx + (z - best.pz) * nz, nx, nz, px: best.px, pz: best.pz, e: e.id, i };
   }
+  /* is there a LOWER road where a support of radius r would stand? (piers and abutments are never built in a carriageway) */
+  function blocked(x, z, r, self, below){
+    if(!GRID) return false; const l = GRID.get(Math.floor(x / CELL) * 100003 + Math.floor(z / CELL)); if(!l) return false;
+    for(let q = 0; q < l.length; q += 2){ const e = EDGES[l[q]], i = l[q + 1]; if(e.id === self || e.H[i] > below) continue; const ax = e.X[i], az = e.Z[i], dx = e.X[i + 1] - ax, dz = e.Z[i + 1] - az, t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+      if(Math.hypot(x - ax - dx * t, z - az - dz * t) < e.W[i] / 2 + r) return true; }
+    return false;
+  }
   function locate(x, z){
     const p = probe(x, z, false); if(!p) return null; const a = p[0], e = a.e, nx = -e.TZ[a.i], nz = e.TX[a.i], off = (x - a.px) * nx + (z - a.pz) * nz;
     return { e: e.id, i: a.i, t: a.t, x: a.px, z: a.pz, h: a.h, d: a.d, off, side: off >= 0 ? 1 : -1, hw: a.hw, walk: e.geo.walk, cls: e.cls };
   }
   const frame = (e, i, off) => { const nx = -e.TZ[i], nz = e.TX[i]; return [e.X[i] + nx * off, e.H[i], e.Z[i] + nz * off]; };
   const near = (x0, z0, x1, z1) => EDGES ? EDGES.filter(e => e.x1 + e.hwMax > x0 && e.x0 - e.hwMax < x1 && e.z1 + e.hwMax > z0 && e.z0 - e.hwMax < z1) : [];
-  return { init, corridor, locate, deckAt, surface: shared, junctions, get JUNCTIONS(){ return JUNCS; }, frame, near, geoOf, get EDGES(){ return EDGES; }, get NODES(){ return NODES; }, get OVERPASSES(){ return OVERS; }, clearance: o => hAt(EDGES[o.u], o.su) - hAt(EDGES[o.l], o.sl), DECK, SPACING, CLEAR, GRADE, PLAT, ready: () => !!EDGES };
+  return { init, blocked, corridor, locate, deckAt, surface: shared, junctions, get JUNCTIONS(){ return JUNCS; }, frame, near, geoOf, get EDGES(){ return EDGES; }, get NODES(){ return NODES; }, get OVERPASSES(){ return OVERS; }, clearance: o => hAt(EDGES[o.u], o.su) - hAt(EDGES[o.l], o.sl), DECK, SPACING, CLEAR, GRADE, PLAT, ready: () => !!EDGES };
 });
