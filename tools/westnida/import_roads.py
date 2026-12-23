@@ -52,7 +52,8 @@ def degrees():
     d = collections.Counter()
     for a, b, *_ in edges: d[a] += 1; d[b] += 1
     return d
-def merge():
+def merge(edges=None):
+    edges = globals()['edges'] if edges is None else edges
     at = collections.defaultdict(list)
     for i, e in enumerate(edges): at[e[0]].append(i); at[e[1]].append(i)
     alive = [True] * len(edges)
@@ -68,6 +69,21 @@ def merge():
 for spur in (20, 45):          # dead-end stubs are artefacts of the mesh outline (and driveways)
     d = degrees(); edges = [e for e in edges if not (e[3] < spur and (d[e[0]] == 1) != (d[e[1]] == 1))]
     edges = merge()
+# short connectors are CONTRACTED (their two junctions become one), never just dropped: dropping them left gaps
+pos = {i: centres[i] for i in range(nn)}
+while True:
+    up = {}
+    def root(a):
+        while up.setdefault(a, a) != a: up[a] = up[up[a]]; a = up[a]
+        return a
+    short = [e for e in edges if e[3] < 12 and e[0] != e[1]]
+    if not short: break
+    for e in short: up[root(e[0])] = root(e[1])
+    grp = collections.defaultdict(list)
+    for a in list(up): grp[root(a)].append(pos[a])
+    for r, l in grp.items(): pos[r] = np.mean(l, 0)
+    for e in edges: e[0], e[1] = root(e[0]) if e[0] in up else e[0], root(e[1]) if e[1] in up else e[1]
+    edges = merge([e for e in edges if not (e[0] == e[1] and e[3] < 60)])
 edges = [e for e in edges if not (e[0] == e[1] and e[3] < 60)]
 par = {}
 def find(a):
@@ -76,14 +92,60 @@ def find(a):
 for e in edges: par[find(e[0])] = find(e[1])
 comp = collections.Counter()
 for e in edges: comp[find(e[0])] += e[3]
+# NEAR MISSES: a dead end that stops just short of a road is carried on into it (split there, shared junction); separate groups may reach 40 m
+from scipy.spatial import cKDTree
+nid = max(pos) + 1
+for reach, other_only in ((16.0, False), (40.0, True)):
+    par = {}
+    for e in edges: par[find(e[0])] = find(e[1])
+    refs = [(i, k) for i, e in enumerate(edges) for k in range(len(e[2]))]
+    XY = np.array([edges[i][2][k] for i, k in refs], float); tree = cKDTree(XY); d = degrees(); cuts = collections.defaultdict(list); links = []
+    for i, e in enumerate(edges):
+        for end in (0, 1):
+            n = e[end]; path = e[2]
+            if d[n] != 1 or len(path) < 2: continue
+            p0 = np.array(path[0] if end == 0 else path[-1], float); q = np.array(path[min(8, len(path) - 1)] if end == 0 else path[max(0, len(path) - 9)], float); head = p0 - q; head /= (np.linalg.norm(head) or 1)
+            best = None
+            for r in tree.query_ball_point(p0, reach / S):
+                j, k = refs[r]
+                if j == i or (other_only and find(edges[j][0]) == find(n)): continue
+                v = XY[r] - p0; dist = np.linalg.norm(v)
+                if dist > 4 and v @ head / dist < 0.2: continue
+                if best is None or dist < best[0]: best = (dist, j, k)
+            if best: links.append((n, p0, best[1], best[2])); par[find(n)] = find(edges[best[1]][0])
+    for n, p0, j, k in links:
+        a0, b0, path = edges[j][:3]
+        if S * k < 12: t, at = a0, 0
+        elif S * (len(path) - 1 - k) < 12: t, at = b0, len(path) - 1
+        else: cuts[j].append(k); t, at = (j, k), k
+        links_to = path[at]
+        cuts.setdefault('l', []).append((n, t, tuple(p0.astype(int)), links_to))
+    cutid = {}; add = []
+    for j, ks in [(j, v) for j, v in cuts.items() if j != 'l']:
+        a0, b0, path, L = edges[j]; prev, last = a0, 0
+        for k in sorted(set(ks)):
+            cutid[(j, k)] = nid; pos[nid] = np.array(path[k], float); add.append([prev, nid, path[last:k + 1], 0]); prev, last = nid, k; nid += 1
+        add.append([prev, b0, path[last:], 0])
+    for n, t, p0, p1 in cuts.get('l', []):
+        t = cutid[t] if isinstance(t, tuple) else t
+        if t != n: add.append([n, t, [(int(p0[0]), int(p0[1])), p1], 0])
+    cutj = {j for j in cuts if j != 'l'}
+    edges = [e for i, e in enumerate(edges) if i not in cutj] + add
+    for e in edges: e[3] = length(e[2])
+    edges = merge(edges)
+    print('linked', len(cuts.get('l', [])), 'dead ends within', reach, 'm')
+par = {}
+for e in edges: par[find(e[0])] = find(e[1])
+comp = collections.Counter()
+for e in edges: comp[find(e[0])] += e[3]
 edges = [e for e in edges if comp[find(e[0])] > 200]
 rp, rm, rw, km = [], [], [], 0
 for a, b, path, L in edges:
     path = [path[0]] + [p for i, p in enumerate(path[1:], 1) if p != path[i - 1]]
     pts = np.array([(c - 1, r - 1) for r, c in path], np.float32)          # (x, z) pixels; -1 undoes the padding
-    pts[0] = centres[a][::-1] - 1; pts[-1] = centres[b][::-1] - 1
+    pts[0] = pos[a][::-1] - 1; pts[-1] = pos[b][::-1] - 1
     keep = cv2.approxPolyDP(pts.reshape(-1, 1, 2), 1.0, False).reshape(-1, 2)
-    if len(keep) < 2 or L < 6: continue
+    if len(keep) < 2: continue
     wid = np.array([min(40.0, max(4.5, float(edt[min(W - 1, max(0, int(round(y)))), min(W - 1, max(0, int(round(x))))]) * S * 2)) for x, y in keep])
     wid = np.minimum(wid, np.percentile(wid, 60) * 1.25)          # junction mouths are not road width
     off = len(rp) // 2
@@ -99,7 +161,7 @@ open(out, 'w').write("""/* REALWORLD - westnida-data - GENERATED by tools/westni
  * Game coordinates: x = X (east), z = -Y, metres, 1:1. Ground and vegetation live in westnida-terrain.js. */
 (function(root, factory){ if(typeof module === 'object' && module.exports) module.exports = factory(); else root.RWWestnida = factory(); })(typeof self !== 'undefined' ? self : this, function(){
   const dec = s => { if(typeof Buffer !== 'undefined') return new Uint8Array(Buffer.from(s, 'base64')).slice(); const t = atob(s), u = new Uint8Array(t.length); for(let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return u; };
-  return { on: true, M: 1, cell: 40, nx: 500, nz: 500, ox: -13000, oz: -11000, rp: new Int16Array(dec('%s').buffer), rm: new Uint32Array(dec('%s').buffer), rw: dec('%s'), airports: [],
+  return { on: true, exact: true, M: 1, cell: 40, nx: 500, nz: 500, ox: -13000, oz: -11000, rp: new Int16Array(dec('%s').buffer), rm: new Uint32Array(dec('%s').buffer), rw: dec('%s'), airports: [],
     signals: %s,
     regions: %s };
 });

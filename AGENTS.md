@@ -27,7 +27,7 @@ The owner is sending `world_export` (25 zips, index `world_export_INDEX.json` + 
 - Zip 01 unused: landcover (99% 'urban'/water, its water equals the DEM clamp), landuse zones, parking lots, landmarks. Zip 04 lane_markings are synthetic edge lines with no asphalt: wait for road files.
 - Not done from zip 25: cliff / too-steep masks and coastline.geojson are unused (slope and DEM cover them).
 
-- DONE (zips 23+24 road_graph): `tools/westnida/import_roads.py part001..004.json` rasterises the nav mesh, skeletonises it and writes `westnida-data.js` (18028 roads, 1375 km, all kind 0). All 3 placements parts imported (34028 objects). Traffic lights: pass `roads/traffic_signals.geojson` to import_roads.py too (game signalises only junctions within 30 m of a real head; 63 in game). Old west* road tests still use the old map's coordinates/assumptions and partly fail; not yet rewritten.
+- DONE (zips 23+24 road_graph): `tools/westnida/import_roads.py part001..004.json` rasterises the nav mesh, skeletonises it and writes `westnida-data.js` (18028 roads, 1375 km, all kind 0). Road data is `exact: true`: junctions are shared end points (roads.js joinExact), no snap/dedupe/roadfix; the importer contracts short links and joins near-miss dead ends. All 3 placements parts imported (34028 objects). Traffic lights: pass `roads/traffic_signals.geojson` to import_roads.py too (game signalises only junctions within 30 m of a real head; 63 in game). Old west* road tests still use the old map's coordinates/assumptions and partly fail; not yet rewritten.
 
 ## 0b. HANDOFF — exact state of the Westnida (beta map) work, as of 2026-12-21 (READ THIS before touching `os/realworld/west*.js`, `roads.js`, `props.js`, `drive.js`)
 

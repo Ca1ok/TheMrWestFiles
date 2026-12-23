@@ -51,17 +51,19 @@
     const out = [], nE = D.rm.length / 4;
     for(let e = 0; e < nE; e++){
       const off = D.rm[e * 4], cnt = D.rm[e * 4 + 1], w = Math.max(3.4, Math.min(48, D.rm[e * 4 + 2] / 10)), cream = D.rm[e * 4 + 3], pts = [], pw = []; for(let k = 0; k < cnt; k++){ pts.push([D.rp[(off + k) * 2] / 2, D.rp[(off + k) * 2 + 1] / 2]); pw.push(D.rw ? D.rw[off + k] / 4 : w); }
-      for(let g = 0; g < 3 && pts.length > 4 && turn(pts[0], pts[1], pts[2]) > 0.8; g++){ pts.shift(); pw.shift(); }                 // trace hooks at a road's ends (skeleton junction artefacts)
-      for(let g = 0; g < 3 && pts.length > 4 && turn(pts[pts.length - 3], pts[pts.length - 2], pts[pts.length - 1]) > 0.8; g++){ pts.pop(); pw.pop(); }
-      for(let g = 0, k = 1; g < 40 && k < pts.length - 1; ){ if(turn(pts[k - 1], pts[k], pts[k + 1]) > 1.45){ pts.splice(k, 1); pw.splice(k, 1); k = Math.max(1, k - 1); g++; } else k++; }          // spikes and hairpins in the trace are junction artefacts, not roads
-      if(pts.length < 2) continue; const sp = spline(pts); if(!sp || sp.X.length < 3) continue;
+      for(let g = 0; g < 3 && !D.exact && pts.length > 4 && turn(pts[0], pts[1], pts[2]) > 0.8; g++){ pts.shift(); pw.shift(); }                 // trace hooks at a road's ends (skeleton junction artefacts)
+      for(let g = 0; g < 3 && !D.exact && pts.length > 4 && turn(pts[pts.length - 3], pts[pts.length - 2], pts[pts.length - 1]) > 0.8; g++){ pts.pop(); pw.pop(); }
+      for(let g = 0, k = 1; g < 40 && !D.exact && k < pts.length - 1; ){ if(turn(pts[k - 1], pts[k], pts[k + 1]) > 1.45){ pts.splice(k, 1); pw.splice(k, 1); k = Math.max(1, k - 1); g++; } else k++; }          // spikes and hairpins in the trace are junction artefacts, not roads
+      if(pts.length < 2) continue; const sp = spline(pts); if(!sp) continue;
+      if(D.exact){ const a = pts[0], b = pts[pts.length - 1]; if(sp.X.length < 3){ sp.X = [a[0], (a[0] + b[0]) / 2, b[0]]; sp.Z = [a[1], (a[1] + b[1]) / 2, b[1]]; } sp.X[sp.X.length - 1] = b[0]; sp.Z[sp.Z.length - 1] = b[1]; }          // ends stay exactly on the shared junction point
+      if(sp.X.length < 3) continue;
       const X = Float64Array.from(sp.X), Z = Float64Array.from(sp.Z), n = X.length;
       let Wm = null; if(D.rw && cream !== 2){                                                                                        // measured width per point -> per resampled sample (by arc-length fraction)
         const cl = [0]; for(let k = 1; k < pts.length; k++) cl.push(cl[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1])); const rl = [0]; for(let k = 1; k < n; k++) rl.push(rl[k - 1] + Math.hypot(X[k] - X[k - 1], Z[k] - Z[k - 1])); Wm = new Float32Array(n);
         for(let k = 0, j = 0; k < n; k++){ const tt = rl[n - 1] > 0 ? rl[k] / rl[n - 1] * cl[cl.length - 1] : 0; while(j < cl.length - 2 && cl[j + 1] < tt) j++; const f = cl[j + 1] > cl[j] ? clamp((tt - cl[j]) / (cl[j + 1] - cl[j]), 0, 1) : 0; Wm[k] = clamp(pw[j] + (pw[j + 1] - pw[j]) * f, 3.4, 48); } } if(cream !== 2) for(let pass = 0; pass < 3; pass++){ const ox = Float64Array.from(X), oz = Float64Array.from(Z); for(let i = 1; i < n - 1; i++){ X[i] = 0.25 * ox[i - 1] + 0.5 * ox[i] + 0.25 * ox[i + 1]; Z[i] = 0.25 * oz[i - 1] + 0.5 * oz[i] + 0.25 * oz[i + 1]; } }       // rounds off the angular corners of the trace
       out.push({ id: out.length, w, cream, rwy: cream === 2, Wm, X, Z, n, snapTo: [new Set(), new Set()], nodes: [] });
     }
-    return dedupe(splitByClass(out));
+    return D.exact ? out : dedupe(splitByClass(out));
   }
 
 
@@ -177,6 +179,15 @@
     return nodes;
   }
 
+  /* EXACT data (import_roads.py): roads that meet share the very same end point, so junctions are exactly those — nothing is stretched, guessed or deleted */
+  function joinExact(B){
+    const at = new Map(), nodes = [];
+    for(const b of B) for(let end = 0; end < 2; end++){ const i = end ? b.n - 1 : 0, k = Math.round(b.X[i] * 4) + ',' + Math.round(b.Z[i] * 4); let l = at.get(k); if(!l){ l = []; at.set(k, l); } l.push([b, end]); }
+    at.forEach(l => { if(l.length < 2) return; const [b0, e0] = l[0], i0 = e0 ? b0.n - 1 : 0, nd = { id: nodes.length, kind: 'J', x: b0.X[i0], z: b0.Z[i0], mem: l.map(([b, end]) => ({ e: b.id, s: end ? b.n - 1 : 0 })) }; nodes.push(nd);
+      l.forEach(([b, end]) => { b.nodes.push(nd.id); l.forEach(([o]) => { if(o !== b) b.snapTo[end].add(o.id); }); }); });
+    return nodes;
+  }
+
   /* ---------------- init ---------------- */
 
   /* THE SHARED ROAD SURFACE. Road height is a function of POSITION, not something stored per road: a smoothed copy of the ground on a 12 m lattice (two 1-2-1 blurs of the real land height, values memoised).
@@ -212,7 +223,7 @@
   function init(rawH){
     RAWF = rawH; L0 = new Map(); L1 = new Map(); L2 = new Map(); L3 = new Map(); L4 = new Map(); LF = new Map();
     if(EDGES) return EDGES; const D = dataOf(); EDGES = []; GRID = new Map(); NODES = []; if(!D || !D.rm) return EDGES;
-    const B = applyTraceFix(trace(D)); NODES = snap(B); buildField(B);
+    const T0 = trace(D), B = D.exact ? T0 : applyTraceFix(T0); NODES = D.exact ? joinExact(B) : snap(B); buildField(B);
     for(const b of B){
       const n = b.n, w = b.w, X = Float32Array.from(b.X), Z = Float32Array.from(b.Z), raw = new Float32Array(n), h0 = new Float32Array(n), wet = new Uint8Array(n);
       for(let i = 0; i < n; i++){ raw[i] = rawH(X[i], Z[i]); wet[i] = raw[i] < 0.9 ? 1 : 0; h0[i] = wet[i] ? DECK : raw[i]; }
