@@ -1,0 +1,35 @@
+{
+ "title": "Harbour Dash",
+ "script": "demo.js",
+ "settings": { "time": 16, "fog": [150, 700] },
+ "vars": { "score": 0 },
+ "materials": { "glow": { "color": "#ffd34d", "emissive": "#ffb300", "glow": 1.6, "metalness": 0.4 } },
+ "prefabs": { "coin": { "shape": "torus", "size": [1, 0.3, 1], "material": "glow", "behaviors": ["spin", "bob", "collectible"] } },
+ "generators": [
+  { "type": "terrain", "size": 500, "segments": 140, "height": 30, "flat": 120, "seed": 7 },
+  { "type": "city", "center": [0, -75], "radius": 75, "block": 30, "road": 9, "maxHeight": 70, "clear": 0 },
+  { "type": "path", "points": [[0, 8], [40, 25], [80, 10], [120, 50], [90, 100], [20, 80], [0, 8]], "width": 7 },
+  { "type": "path", "points": [[0, 8], [0, -30]], "width": 9 },
+  { "type": "path", "points": [[-4, 10], [-40, 40], [-90, 55], [-130, 110]], "width": 3.5, "material": "dirt" },
+  { "type": "scatter", "prefab": "tree", "count": 160, "center": [-90, 80], "radius": 90 },
+  { "type": "scatter", "prefab": "pine", "count": 120, "center": [130, -60], "radius": 80 },
+  { "type": "scatter", "prefab": "rock", "count": 60, "radius": 200, "avoid": 130 }
+ ],
+ "entities": [
+  { "name": "hero", "shape": "capsule", "size": [0.8, 1.8, 0.8], "pos": [0, 2, 16], "rot": [0, 180, 0], "color": "#e8a317", "behaviors": ["player", { "type": "health", "hp": 100 }, "shooter"] },
+  { "name": "car", "shape": "box", "size": [2, 0.9, 4.2], "pos": [6, 1.5, 10], "color": "#c8352f", "behaviors": ["vehicle"],
+    "children": [ { "shape": "box", "size": [1.8, 0.7, 2], "pos": [0, 0.75, -0.3], "color": "#24303f", "physics": "none" } ] },
+  { "name": "coin-1", "use": "coin", "pos": [0, 1.4, 2] },
+  { "name": "coin-2", "use": "coin", "pos": [40, 1.6, 25] },
+  { "name": "coin-3", "use": "coin", "pos": [80, 1.6, 10] },
+  { "name": "coin-4", "use": "coin", "pos": [90, 1.6, 100] },
+  { "name": "coin-5", "use": "coin", "pos": [0, 1.6, -30] },
+  { "name": "cottage", "use": "house", "pos": [-20, 0, 22], "ground": true },
+  { "name": "drone", "shape": "sphere", "size": [1.4, 1.4, 1.4], "pos": [-25, 1.5, 0], "color": "#7a4bd1", "behaviors": [{ "type": "follow", "range": 14 }, "hazard", { "type": "health", "hp": 75 }] },
+  { "name": "lamp-1", "use": "lamp", "pos": [7, 0, 18], "children": [{ "light": "point", "pos": [0, 4.4, 0] }] }
+ ],
+ "ui": [
+  { "text": "Coins {score}/5   Health {health}", "anchor": "top-left" },
+  { "text": "WASD move · drag to look · Space jump · E car · F shoot", "anchor": "bottom", "size": 12 }
+ ]
+}

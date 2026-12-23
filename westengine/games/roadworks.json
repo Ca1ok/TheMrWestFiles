@@ -1,0 +1,40 @@
+{
+ "title": "Roadworks",
+ "settings": { "time": 14, "fog": [500, 1600], "bloom": 0.15 },
+ "generators": [
+  { "type": "terrain", "size": 900, "segments": 220, "height": 16, "flat": 260, "seed": 3, "water": -6 },
+  { "type": "roads", "drive": "left", "traffic": 60,
+    "nodes": {
+      "hw0": [-400, -150], "merge": [-120, -150], "exit": [120, -150], "hw1": [400, -150],
+      "on": [-260, -60], "off": [260, -60],
+      "c": [0, 40], "w": [-200, 40], "e": [200, 40], "s": [0, 230],
+      "br0": [0, -70], "br1": [0, 8, -172], "br2": [0, -290],
+      "country": [-330, 130], "farm": [-380, 250]
+    },
+    "roads": [
+      { "from": "hw0", "to": "merge", "type": "highway" },
+      { "from": "merge", "to": "exit", "type": "highway", "via": [[-60, -165], [0, -172], [60, -165]] },
+      { "from": "exit", "to": "hw1", "type": "highway" },
+      { "from": "on", "to": "merge", "type": "ramp", "via": [[-205, -115]] },
+      { "from": "exit", "to": "off", "type": "ramp", "via": [[205, -115]] },
+      { "from": "w", "to": "on", "type": "street" },
+      { "from": "off", "to": "e", "type": "street" },
+      { "from": "w", "to": "c", "type": "avenue" },
+      { "from": "c", "to": "e", "type": "road" },
+      { "from": "c", "to": "s", "type": "street" },
+      { "from": "c", "to": "br0", "type": "road" },
+      { "from": "br0", "to": "br1", "type": "street" },
+      { "from": "br1", "to": "br2", "type": "street" },
+      { "from": "w", "to": "country", "type": "country", "via": [[-270, 60]] },
+      { "from": "country", "to": "farm", "type": "dirt", "via": [[-325, 190]] }
+    ],
+    "grids": [ { "id": "town", "center": [130, 155], "count": [3, 2], "block": 62 } ],
+    "roundabouts": [ { "node": "s", "radius": 20 } ]
+  },
+  { "type": "scatter", "prefab": "tree", "count": 250, "radius": 420, "minDist": 7 }
+ ],
+ "entities": [
+  { "name": "car", "shape": "box", "size": [2, 0.9, 4.2], "pos": [-30, 3, 45], "rot": [0, 90, 0], "color": "#e8a317", "behaviors": [{ "type": "vehicle", "drive": true }] }
+ ],
+ "camera": { "pos": [0, 420, 260], "look": [0, 0, -20] }
+}

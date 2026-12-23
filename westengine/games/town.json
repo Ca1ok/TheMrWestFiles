@@ -1,0 +1,29 @@
+{
+ "title": "Little Town",
+ "settings": { "time": 9, "dayLength": 600, "fog": [200, 800], "bloom": 0.15 },
+ "generators": [
+  { "type": "terrain", "size": 500, "segments": 160, "height": 14, "flat": 140, "water": -6 },
+  { "type": "roads", "drive": "left", "traffic": 10, "nodes": { "w": [-120, 0], "c": [0, 0], "e": [120, 0], "n": [0, -90], "s": [0, 100] },
+    "roads": [ { "from": "w", "to": "c", "type": "road" }, { "from": "c", "to": "e", "type": "road" }, { "from": "c", "to": "n", "type": "street" }, { "from": "c", "to": "s", "type": "street" } ] },
+  { "type": "buildings", "boxes": [
+    { "pos": [30, -30], "size": [32, 13, 20], "style": "brick" }, { "pos": [42, -42], "size": [20, 20, 28], "style": "brick" },
+    { "pos": [-40, -34], "size": [28, 16, 28], "style": "office" }, { "pos": [-40, -34], "size": [20, 45, 20], "style": "office" }, { "pos": [-40, -34], "size": [12, 67, 12], "style": "tower" },
+    { "pos": [-36, 30], "size": [24, 10, 12], "style": "apartments" }, { "pos": [-44, 40], "size": [8, 10, 24], "style": "apartments" },
+    { "pos": [32, 30], "size": [16, 6, 8], "style": "house" }, { "pos": [28, 36], "size": [8, 6, 16], "style": "house" }, { "pos": [62, 32], "size": [12, 6, 8], "style": "house" },
+    { "pos": [80, -40], "size": [28, 10, 20], "style": "warehouse" }
+  ] },
+  { "type": "npcs", "count": 24, "radius": 60,
+    "places": { "cafe": { "pos": [18, -14], "restores": { "hunger": 12, "social": 6 } }, "park": { "pos": [30, 70], "restores": { "fun": 10, "energy": 5 }, "capacity": 12 }, "office": { "pos": [-20, -14], "restores": { "social": 2 }, "capacity": 20 } },
+    "roles": [
+      { "name": "worker", "work": "office", "count": 12, "schedule": [ { "at": 8, "go": "work" }, { "at": 12, "go": "cafe" }, { "at": 13, "go": "work" }, { "at": 17, "go": "park" }, { "at": 21, "go": "home" } ] },
+      { "name": "local", "count": 10 },
+      { "name": "barista", "count": 2, "work": "cafe", "color": "#2e8b57", "schedule": [ { "at": 6, "go": "work" }, { "at": 18, "go": "home" } ] }
+    ],
+    "dialogue": { "barista": { "start": { "text": "Morning! Coffee?", "choices": [ { "text": "Yes please", "next": "thanks", "opinion": 10, "event": "coffee" }, { "text": "No thanks" } ] }, "thanks": { "text": "Coming right up." } } }
+  },
+  { "type": "scatter", "prefab": "tree", "count": 80, "center": [30, 75], "radius": 45 }
+ ],
+ "entities": [ { "name": "hero", "shape": "capsule", "size": [0.8, 1.8, 0.8], "pos": [8, 2, 12], "color": "#e8a317", "behaviors": [ "player" ] } ],
+ "ui": [ { "text": "E talk · F fire a shot (people react)", "anchor": "bottom", "size": 12 } ],
+ "camera": { "pos": [90, 90, 120], "look": [-5, 5, 0] }
+}

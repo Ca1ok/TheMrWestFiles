@@ -1,0 +1,41 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WestEngine</title>
+<style>
+html,body{margin:0;height:100%;background:#14161c;color:#e7e9ee;font:13px system-ui,sans-serif;overflow:hidden}
+#app{display:grid;grid-template:"bar bar bar" 40px "tree view side" 1fr/210px 1fr 300px;height:100%}
+#app.play{grid-template-columns:0 1fr 0}
+#bar{grid-area:bar;display:flex;gap:6px;align-items:center;padding:0 8px;border-bottom:1px solid #2a2e39;overflow-x:auto}
+#tree{grid-area:tree;overflow:auto;border-right:1px solid #2a2e39}#side{grid-area:side;display:flex;flex-direction:column;border-left:1px solid #2a2e39;min-height:0;overflow:auto}
+#view{grid-area:view;position:relative;min-width:0;min-height:0;overflow:hidden}#view canvas{display:block}
+button,select,input,textarea{font:inherit;color:inherit;background:#222632;border:1px solid #353b4a;border-radius:6px;padding:4px 9px}
+button{cursor:pointer;white-space:nowrap}button.on{background:#e8a317;color:#111;border-color:#e8a317}
+.row{padding:5px 10px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row.on{background:#2f3850}
+textarea{width:100%;box-sizing:border-box;font:12px ui-monospace,monospace;min-height:260px;flex:1;border-radius:0}
+.pad{padding:8px}.hud{position:absolute;inset:0;pointer-events:none}
+.ui{position:absolute;padding:8px 14px;margin:10px;background:rgba(0,0,0,.45);border-radius:8px;font-size:16px;white-space:pre-wrap}
+.top-left{top:0;left:0}.top-right{top:0;right:0}.top{top:0;left:50%;transform:translateX(-50%)}.bottom{bottom:0;left:50%;transform:translateX(-50%)}.bottom-left{bottom:0;left:0}
+.center,.msg{top:40%;left:50%;transform:translate(-50%,-50%);font-size:22px}
+.errors{bottom:0;left:0;right:0;background:#5b1620ee;font:12px ui-monospace,monospace}
+@media(max-width:760px){#app{grid-template-columns:0 1fr 0}}
+</style>
+<div id="app">
+ <div id="bar"><b>WestEngine</b><select id="games"></select><button id="play">▶ Play</button><button data-mode="translate" class="on">Move</button><button data-mode="rotate">Rotate</button><select id="add"><option value="">+ Add…</option></select><select id="tool"><option value="">Select tool</option></select><button id="dup">Duplicate</button><button id="del">Delete</button><button id="undo">Undo</button><button id="redo">Redo</button><button id="snap">Snap</button><button id="revert">Revert</button><button id="playtest">Test ↗</button><button id="save">Export</button><button id="open">Import</button><input id="file" type="file" accept=".json" hidden></div>
+ <div id="tree"></div><div id="view"></div>
+ <div id="side"><div class="pad" id="label">Game</div><textarea id="json" spellcheck="false"></textarea><div class="pad"><button id="apply">Apply (Ctrl+Enter)</button></div></div>
+</div>
+<script type="module" src="engine/editor.js"></script>
+<style>
+.shell{position:absolute;inset:0;pointer-events:none}.shell button,.shell .panel,.shell .overlay{pointer-events:auto}
+[hidden]{display:none!important}
+.overlay{position:absolute;inset:0;display:grid;place-items:center;background:rgba(8,10,16,.72);z-index:5;overflow:auto}
+.loading{font-size:22px;background:#14161c}
+.panel{display:flex;flex-direction:column;gap:8px;width:min(320px,90vw);padding:20px;background:#1c202b;border-radius:14px}
+.panel h2{margin:0 0 4px}.panel label{display:flex;justify-content:space-between;align-items:center;gap:10px}.panel p{opacity:.6;font-size:12px}
+.pausebtn{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:3}
+.minimap{position:absolute;right:12px;bottom:12px;width:150px;height:150px;border-radius:50%;box-shadow:0 0 0 2px #0008}
+.stats{position:absolute;left:10px;bottom:10px;font:12px ui-monospace,monospace;background:#0008;padding:3px 8px;border-radius:6px}
+.touch{display:none;position:absolute;right:10px;bottom:175px;flex-direction:column;gap:10px}
+.touch button{width:58px;height:58px;border-radius:50%;background:#0007;touch-action:none;user-select:none}
+@media(pointer:coarse){.touch{display:flex;gap:6px;bottom:20px}.touch button{width:52px;height:52px}.hud .top-right{top:165px}.minimap{top:56px;bottom:auto;width:110px;height:110px}}
+</style>

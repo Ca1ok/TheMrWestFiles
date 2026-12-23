@@ -1,0 +1,2 @@
+{ "title": "Empty", "generators": [{ "type": "terrain", "size": 200, "height": 0, "water": null }],
+  "entities": [{ "name": "hero", "shape": "capsule", "size": [0.8, 1.8, 0.8], "pos": [0, 2, 0], "color": "#e8a317", "behaviors": ["player"] }] }

@@ -1,0 +1,25 @@
+{
+ "title": "The Lost Parcel",
+ "settings": { "time": 19, "dayLength": 480, "weather": "rain", "lamps": true, "music": "calm", "fog": [120, 500], "bloom": 0.4 },
+ "items": { "parcel": { "name": "Parcel" }, "coin": { "name": "Coin" } },
+ "quests": [ { "title": "The Lost Parcel", "reward": { "coin": 50 }, "steps": [
+   { "text": "Talk to the postie (E)", "do": "talk", "role": "postie" },
+   { "text": "Find the parcel by the warehouse", "do": "collect", "item": "parcel", "count": 1 },
+   { "text": "Take it to the blue door", "do": "reach", "pos": [-30, 14], "radius": 4 } ] } ],
+ "generators": [
+  { "type": "terrain", "size": 360, "segments": 120, "height": 10, "flat": 110, "water": -6 },
+  { "type": "roads", "drive": "left", "traffic": 6, "nodes": { "w": [-100, 0], "c": [0, 0], "e": [100, 0], "n": [0, -80], "s": [0, 80] },
+    "roads": [ { "from": "w", "to": "c" }, { "from": "c", "to": "e" }, { "from": "c", "to": "n" }, { "from": "c", "to": "s" } ] },
+  { "type": "buildings", "boxes": [
+    { "pos": [-30, 22], "size": [16, 10, 12], "style": "brick" }, { "pos": [30, -24], "size": [20, 16, 16], "style": "apartments" },
+    { "pos": [-34, -24], "size": [24, 26, 20], "style": "office" }, { "pos": [46, 26], "size": [24, 10, 16], "style": "warehouse" } ] },
+  { "type": "npcs", "count": 8, "radius": 45, "roles": [ { "name": "postie", "count": 1, "color": "#d9352c" }, { "name": "local", "count": 7 } ],
+    "dialogue": { "postie": { "start": { "text": "I dropped a parcel near the warehouse. Could you fetch it?", "choices": [ { "text": "On it", "opinion": 10 } ] } } } },
+  { "type": "scatter", "prefab": "tree", "count": 90, "radius": 160, "avoid": 70 }
+ ],
+ "entities": [
+  { "name": "hero", "shape": "capsule", "size": [0.8, 1.8, 0.8], "pos": [8, 2, 10], "color": "#e8a317", "behaviors": ["player"] },
+  { "name": "parcel", "shape": "box", "size": [0.8, 0.6, 0.8], "pos": [42, 0.8, 12], "ground": true, "color": "#b98a4e", "behaviors": ["pickup", "spin"] }
+ ],
+ "camera": { "pos": [70, 55, 75], "look": [0, 3, 0] }
+}
