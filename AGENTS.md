@@ -27,6 +27,8 @@ The owner is sending `world_export` (25 zips, index `world_export_INDEX.json` + 
 - Zip 01 unused: landcover (99% 'urban'/water, its water equals the DEM clamp), landuse zones, parking lots, landmarks. Zip 04 lane_markings are synthetic edge lines with no asphalt: wait for road files.
 - Not done from zip 25: cliff / too-steep masks and coastline.geojson are unused (slope and DEM cover them).
 
+- DONE (zips 23+24 road_graph): `tools/westnida/import_roads.py part001..004.json` rasterises the nav mesh, skeletonises it and writes `westnida-data.js` (18028 roads, 1375 km, all kind 0). Old west* road tests still use the old map's coordinates/assumptions and partly fail; not yet rewritten.
+
 ## 0b. HANDOFF — exact state of the Westnida (beta map) work, as of 2026-12-21 (READ THIS before touching `os/realworld/west*.js`, `roads.js`, `props.js`, `drive.js`)
 
 **Scope of this thread.** One long session turned the admin-only beta map "Westnida" (an island rebuilt from an owner-supplied reference picture) from an empty ground + roads into a populated world: real building footprints, procedural building models, infill, driveways, vegetation, street furniture, traffic signals, physical traffic with wheel animation, bridges / water crossing, a terrain minimap, WestMap integration, distance / LOD settings and a road-quality toolchain. **Nothing in this thread was ever run in a real browser or on a GPU** (the sandbox has Node + Python only). Everything was verified by Node tests (`tests/west*.test.js`) and by a software renderer (`tools/qa/`). Treat anything touching WebGL / DOM as UNVERIFIED until looked at in a browser (checklist below).
