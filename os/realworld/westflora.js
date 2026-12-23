@@ -20,7 +20,8 @@
     for(const nd of R.NODES){ if(nd.mem.length < 2) continue; let k = 0, major = 0; const arms = [];
       for(const m of nd.mem){ const e = R.EDGES[m.e]; if(!e || e.rwy) continue; const mid = m.s > 0.6 && m.s < e.n - 1.6, i = clamp(Math.round(m.s), 0, e.n - 1); k += mid ? 2 : 1; if(e.cls >= 2) major++;
         const dirs = mid ? [1, -1] : [m.s <= 0.6 ? 1 : -1]; for(const d of dirs){ const j = clamp(i + d * 3, 0, e.n - 1), dx = e.X[j] - nd.x, dz = e.Z[j] - nd.z, l = Math.hypot(dx, dz) || 1; arms.push({ ox: dx / l, oz: dz / l, hw: e.W[i] / 2, cls: e.cls, e: e.id }); } }
-      if(k >= 4 && major >= 2){ const ax = arms[0] ? [arms[0].ox, arms[0].oz] : [1, 0]; SIG.push({ nd, arms, ax }); } }
+      const real = typeof self !== 'undefined' && self.RWWestnida ? self.RWWestnida.signals : typeof require === 'function' ? require('./westnida-data.js').signals : null;
+      if(real && real.length ? k >= 3 && major >= 1 && real.some(s => Math.abs(s[0] - nd.x) < 30 && Math.abs(s[1] - nd.z) < 30) : k >= 4 && major >= 2){ const ax = arms[0] ? [arms[0].ox, arms[0].oz] : [1, 0]; SIG.push({ nd, arms, ax }); } }
     return SIG;
   }
   /* an arm's pole / mast: the pole stands at the kerb JP + 3 m before the junction, to the right of the approaching traffic; the mast reaches back over the lanes; heads face the approaching cars */

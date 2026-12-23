@@ -2,6 +2,7 @@
 global.self = global; global.RW_BETA = true; const P = p => require('../' + p);
 P('os/lib/worldgen.js'); P('os/lib/buildgen.js'); const T = P('os/realworld/terrain.js'); global.RWMesh = P('os/realworld/mesh.js'); const WB = P('os/realworld/westbuild.js'), LIFE = P('os/realworld/westlife.js'), RD = T.roadsMod();
 if(!require('../os/realworld/westnida-data.js').rm.length){ console.log('skipped: the beta map has no road data yet'); process.exit(0); }
+require('../os/realworld/westnida-data.js').signals = [];          // light behaviour is tested on any big junction; real signal placement is in westflora.test.js
 const realLog = console.log; console.log = () => {}; const audit = P('tools/roadcheck.js'); console.log = realLog;
 let fails = 0; const ok = (c, m) => { if(!c){ fails++; console.log('FAIL', m); } else console.log('ok  ', m); }; const cnt = (l, k) => (audit[l][k] || []).length;
 /* ---- the network ---- */
