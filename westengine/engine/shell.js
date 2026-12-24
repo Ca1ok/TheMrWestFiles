@@ -62,9 +62,10 @@ export class Shell {
     if(!this.map.hidden&&(this.mapClock=(this.mapClock||0)+dt)>0.1){ this.mapClock=0; this.drawMap(); }
   }
   drawMap(){
-    const g=this.game, x=this.map.getContext('2d'), S=180, range=120, p=g.player.obj.position, k=S/(range*2);
+    const g=this.game, x=this.map.getContext('2d'), S=180, range=g.mapImage?520:120, p=g.player.obj.position, k=S/(range*2);
     const X=v=>S/2+(v-p.x)*k, Y=v=>S/2+(v-p.z)*k;
-    x.clearRect(0,0,S,S); x.save(); x.beginPath(); x.arc(S/2,S/2,S/2,0,7); x.clip(); x.fillStyle='rgba(35,62,40,.85)'; x.fillRect(0,0,S,S);
+    x.clearRect(0,0,S,S); x.save(); x.beginPath(); x.arc(S/2,S/2,S/2,0,7); x.clip(); x.fillStyle=g.mapImage?'#24698c':'rgba(35,62,40,.85)'; x.fillRect(0,0,S,S);
+    if(g.mapImage){ const m=g.mapImage; x.drawImage(m.canvas,X(m.x0),Y(m.z0),m.canvas.width*m.cell*k,m.canvas.height*m.cell*k); }
     x.fillStyle='#9a9ca3'; for(const [a,b,c,d] of g.blocks) x.fillRect(X(a),Y(b),(c-a)*k,(d-b)*k);
     x.strokeStyle='#e8e8ea'; x.lineCap='round';
     for(const l of g.roads?.lanes||[]) if(!l.walk){ x.lineWidth=3.5*k; x.beginPath(); l.pts.forEach((q,i)=>x[i?'lineTo':'moveTo'](X(q[0]),Y(q[1]))); x.stroke(); }

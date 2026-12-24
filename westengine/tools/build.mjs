@@ -12,7 +12,8 @@ const dest = path.resolve(out); if (existsSync(path.join(dest, '.westbuild'))) r
 mkdirSync(path.join(dest, 'games'), { recursive: true }); writeFileSync(path.join(dest, '.westbuild'), '');
 cpSync(path.join(root, 'vendor'), path.join(dest, 'vendor'), { recursive: true });
 cpSync(path.join(root, 'engine'), path.join(dest, 'engine'), { recursive: true, filter: f => !/(editor|draw)\.js$/.test(f) });
-for (const file of [name + '.json', doc.script].filter(Boolean)) cpSync(path.join(root, 'games', file), path.join(dest, 'games', file));
+const maps = (doc.generators || []).filter(g => g.type === 'world').map(g => path.basename(g.data || 'games/florida.data.json'));
+for (const file of [name + '.json', doc.script, ...maps].filter(Boolean)) cpSync(path.join(root, 'games', file), path.join(dest, 'games', file));
 const models = new Set(); (function walk(v) { if (v && typeof v === 'object') { if (typeof v.model === 'string' && !/^(https?|data|blob):/.test(v.model)) models.add(v.model); Object.values(v).forEach(walk); } })(doc);
 for (const m of models) { const from = path.resolve(root, m); if (!from.startsWith(root) || !existsSync(from)) { console.log('missing model: ' + m); process.exit(1); } cpSync(from, path.join(dest, m)); }
 const page = readFileSync(path.join(root, 'index.html'), 'utf8');

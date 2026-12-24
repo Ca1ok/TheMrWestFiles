@@ -42,8 +42,10 @@ Entity keys: name, use, shape, model, light, size, pos, rot, scale, material, co
 `{"target":"entity name"}`
 
 ## Generators (options and defaults)
+### world
+`{"data":"games/florida.data.json","radius":3,"start":[0,0],"traffic":28,"walkers":36}`
 ### buildings
-`{"boxes":[],"styles":{},"cell":4,"floor":3.2,"seed":1}`
+`{"boxes":[],"styles":{},"graphs":{},"cell":4,"floor":3.2,"seed":1}`
 ### npcs
 `{"count":20,"center":[0,0],"radius":60,"speed":1.5,"seed":1,"roles":[],"places":{},"reactions":[],"dialogue":{},"chat":["Lovely day.","Busy today?","Did you hear the news?","See you around."],"names":["Sam","Ava","Noah","Mia","Leo","Zoe","Kai","Ivy","Max","Ruby"]}`
 ### roads
@@ -94,3 +96,42 @@ Entity keys: name, use, shape, model, light, size, pos, rot, scale, material, co
 `{"color":"#eee3cc","texture":"concrete","trim":"#ffffff","glass":"#3f5f7a","roof":"gable","roofColor":"#9a5040","windows":1,"windowWidth":0.45,"windowHeight":0.42,"sill":0.32,"bands":false,"shopfront":false,"clutter":0,"door":"#6b4128","doorEvery":4}`
 ### warehouse
 `{"color":"#a8aeb0","texture":"metal","trim":"#c2621f","glass":"#4a5a66","roof":"gable","roofColor":"#70767c","windows":1,"windowWidth":0.4,"windowHeight":0.2,"sill":0.7,"frames":false,"bands":false,"shopfront":false,"clutter":0,"doorEvery":3}`
+
+## Building node types (inputs, parameter defaults)
+### input
+the rough box you drew (W x H x D). Inputs: none. `{}`
+### box
+a block, sitting on y. Inputs: none. `{"size":["W","H","D"],"at":[0,0,0]}`
+### cylinder
+round or many-sided tower (sides 3 = wedge, 6 = hex). Inputs: none. `{"radius":"min(W,D)/2","height":"H","sides":24,"turn":0,"at":[0,0,0]}`
+### sphere
+ball or blob. Inputs: none. `{"radius":1,"stretch":1,"at":[0,0,0]}`
+### floors
+repeat a footprint upwards; shrink, twist, shift per storey (vars i, n). Inputs: in. `{"count":"round(H/FH)","height":"FH","shrink":0,"twist":0,"shift":[0,0]}`
+### onTop
+a new block on the highest volumes, set back by inset metres. Inputs: in. `{"height":"FH","inset":1}`
+### inset
+shrink (or grow, if negative) footprints. Inputs: in. `{"amount":1}`
+### transform
+move, rotate (degrees) and scale. Inputs: in. `{"move":[0,0,0],"rotate":[0,0,0],"scale":[1,1,1]}`
+### array
+copies, each offset and turned more than the last (vars i, n). Inputs: in. `{"count":3,"offset":[4,0,0],"turn":0}`
+### mirror
+add a mirrored copy across x or z. Inputs: in. `{"axis":"x"}`
+### join
+combine several branches. Inputs: in*. `{}`
+### switch
+pick a or b by a condition. Inputs: a, b. `{"when":"H>20"}`
+### material
+recolour and re-texture a branch. Inputs: in. `{"color":"#d9d4cc","texture":"","roughness":0.85,"metalness":0,"glow":"","collide":true}`
+### facade
+place a module in every bay of every storey of the walls (module vars BW, BH, floor, bay, side). Inputs: in, module, door. `{"bay":3.2,"storey":"FH","sides":"all","when":"1"}`
+### roof
+flat (parapet), gable, hip, pyramid, shed or dome on the highest volumes. Inputs: in. `{"style":"flat","height":2,"overhang":0.3,"color":"#7b5146"}`
+### scatter
+random copies of a module on the roofs. Inputs: in, module. `{"count":4,"margin":1,"seed":1}`
+### edges
+copies of a module along the roof edges (railings, fins, lights). Inputs: in, module. `{"spacing":2}`
+
+## Ready-made graphs
+apartments, deco, twist, townhouse, dome (full source in engine/nodedefs.js)

@@ -31,24 +31,26 @@ export class Game {
     this.unload(); this.shell.loading.hidden=false; await new Promise(r=>setTimeout(r,20)); this.nightGlow=[]; this.doc=doc; this.errors=[]; this.handlers={};
     const bad=validate(doc,{roads:false}); bad.forEach(e=>this.log(e));
     const s=this.settings={...SETTINGS,...doc.settings};
-    this.scene=new THREE.Scene(); this.world=new CANNON.World({gravity:new CANNON.Vec3(0,s.gravity,0)});
-    this.world.broadphase=new CANNON.SAPBroadphase(this.world); this.world.allowSleep=true;
+    this.hud.clear(); this.scene=new THREE.Scene(); this.world=new CANNON.World({gravity:new CANNON.Vec3(0,s.gravity,0)});
+    this.world.broadphase=new CANNON.SAPBroadphase(this.world);
+    // colliders are positioned after they are made, so their bounds must be refreshed as they are added
+    const add=this.world.addBody.bind(this.world); this.world.addBody=body=>{ body.updateAABB(); add(body); }; this.world.allowSleep=true;
     this.world.defaultContactMaterial.friction=0.4; this.world.defaultContactMaterial.restitution=0.05;
     // characters and cars set their own velocity, so the ground must not drag on them
     const ground=new CANNON.Material('ground'), mover=this.moverMaterial=new CANNON.Material('mover');
     this.world.addContactMaterial(new CANNON.ContactMaterial(mover,ground,{friction:0,restitution:0}));
     this.world.addEventListener('addBody',e=>{ e.body.material??=ground; });
-    this.entities=[]; this.vars={score:0,...doc.vars}; this.time=0; this.clock=s.time; this.heightAt=()=>0; this.flatten=this.roads=this.stimulus=this.say=null; this.blocks=[]; this.doors=[]; this.people=[]; this.particles=new Particles(this.scene);
+    this.entities=[]; this.vars={score:0,...doc.vars}; this.time=0; this.clock=s.time; this.heightAt=()=>0; this.indoors=false; this.world2=this.mapImage=this.toggleMap=null; this.flatten=this.roads=this.stimulus=this.say=null; this.blocks=[]; this.doors=[]; this.people=[]; this.particles=new Particles(this.scene);
     this.hemi=new THREE.HemisphereLight('#dfeeff','#6a5a45',s.ambient); this.sun=new THREE.DirectionalLight('#fff3dd',2.2);
     Object.assign(this.sun.shadow.camera,{left:-60,right:60,top:60,bottom:-60,near:1,far:400}); this.sun.shadow.mapSize.set(2048,2048); this.sun.shadow.bias=-0.0004; this.sun.castShadow=true;
     this.scene.add(this.hemi,this.sun,this.sun.target); this.daylight();
-    for(const g of doc.generators||[]) try{ generate(this,g); }catch(e){ this.log(`generator ${g.type}: ${e.message}`); }
+    for(const g of doc.generators||[]) try{ await generate(this,g); }catch(e){ this.log(`generator ${g.type}: ${e.message}`); }
     for(const e of doc.entities||[]) try{ this.spawn(e); }catch(err){ this.log(`entity ${e.name||'?'}: ${err.message}`); }
     this.composer=new EffectComposer(this.renderer); this.composer.addPass(new RenderPass(this.scene,this.camera));
     this.bloomPass=null; if(s.bloom>0) this.composer.addPass(this.bloomPass=new UnrealBloomPass(new THREE.Vector2(512,512),s.bloom,0.4,0.9));
     this.composer.addPass(new OutputPass()); this.renderer.toneMappingExposure=s.exposure; this.resize();
     const cam=doc.camera||{pos:[14,10,18],look:[0,1,0]}; this.camera.position.set(...cam.pos); this.camera.lookAt(...cam.look);
-    this.hud.build(doc.ui||[]); this.script=script; setupGameplay(this); setupAtmosphere(this);
+    this.hud.add(doc.ui||[]); this.script=script; setupGameplay(this); setupAtmosphere(this);
     if(script) try{ script(this); }catch(e){ this.log('script: '+e.message); }
     this.shell.apply(); this.shell.loading.hidden=true;
   }

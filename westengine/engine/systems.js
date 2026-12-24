@@ -57,7 +57,7 @@ export class Audio {
 export class Hud {
   constructor(el){ this.root=document.createElement('div'); this.root.className='hud'; el.appendChild(this.root); this.items=[]; }
   node(cls,text){ const d=document.createElement('div'); d.className=cls; d.textContent=text; this.root.appendChild(d); return d; }
-  build(ui){ this.clear(); this.items=ui.map(u=>{ const d=this.node(`ui ${u.anchor||'top-left'}`,''); if(u.size) d.style.fontSize=u.size+'px'; if(u.color) d.style.color=u.color; return {d,u}; }); }
+  add(ui){ this.items=ui.map(u=>{ const d=this.node(`ui ${u.anchor||'top-left'}`,''); if(u.size) d.style.fontSize=u.size+'px'; if(u.color) d.style.color=u.color; return {d,u}; }); }
   update(vars){ for(const {d,u} of this.items){ const t=String(u.text||'').replace(/\{(\w+)\}/g,(_,k)=>Math.round((vars[k]??0)*10)/10); if(d.textContent!==t) d.textContent=t; } }
   message(text,s){ const d=this.node('ui msg',text); setTimeout(()=>d.remove(),s*1000); }
   error(list){ this.errorBox??=this.node('ui errors',''); this.errorBox.textContent=list.slice(0,8).join('\n')+(list.length>8?`\n…and ${list.length-8} more`:''); }

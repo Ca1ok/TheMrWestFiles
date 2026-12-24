@@ -30,8 +30,8 @@ const B = {
       steer(e.body,e.obj,dir,o.speed*(i.down('ShiftLeft')?o.run:1),dt);
       if((i.hit('Space'))&&grounded(g,e.body)){ e.body.velocity.y=o.jump; g.sound('jump'); }
       const p=e.obj.position;
-      if(o.view==='first'){ e.obj.visible=false; g.camera.position.set(p.x,p.y+o.height*0.4,p.z); g.camera.rotation.set(pitch,yaw,0,'YXZ'); }
-      else chase(g,p,null,o.view==='top'?o.distance*2.5:o.distance,o.height,yaw,pitch,dt);
+      if(o.view==='first'||g.indoors){ e.obj.visible=false; g.camera.position.set(p.x,p.y+o.height*0.4,p.z); g.camera.rotation.set(pitch,yaw,0,'YXZ'); }
+      else { e.obj.visible=true; chase(g,p,null,o.view==='top'?o.distance*2.5:o.distance,o.height,yaw,pitch,dt); }
     }};
   },
   vehicle(g,e,o){
@@ -39,12 +39,13 @@ const B = {
     e.obj.rotation.set(0,yaw,0);
     return { update(dt){
       const i=g.input;
-      if(start){ e.isPlayer=e.controlled=true; }
-      else if(i.hit('KeyE')&&!e.usedE){
+      if(start){ start=false; const walker=g.entities.find(x=>x!==e&&x.isPlayer&&x.controlled); if(walker){ driver=walker; walker.controlled=false; walker.obj.visible=false; g.world.removeBody(walker.body); } e.isPlayer=e.controlled=true; }
+      else if(i.hit('KeyE')){
         if(driver){ e.controlled=e.isPlayer=false; driver.controlled=true; driver.obj.visible=true; const p=e.body.position; driver.body.position.set(p.x+Math.cos(yaw)*3,p.y+1,p.z-Math.sin(yaw)*3); g.world.addBody(driver.body); driver=null; }
         else if(near(g,e,4)&&g.player.body){ driver=g.player; driver.controlled=false; driver.obj.visible=false; g.world.removeBody(driver.body); e.isPlayer=e.controlled=true; }
       }
       const m=e.controlled?i.move():{x:0,y:0};
+      if(e.impact){ speed*=e.impact; e.impact=0; }
       speed+=m.y*o.accel*dt; speed*=1-dt*(m.y?0.25:1.6); speed=THREE.MathUtils.clamp(speed,-o.speed/3,o.speed);
       yaw-=m.x*o.turn*dt*THREE.MathUtils.clamp(speed/8,-1,1);
       e.obj.rotation.y=yaw; e.body.quaternion.setFromEuler(0,yaw,0);

@@ -1,3 +1,4 @@
+import { PRESETS, validateGraph } from './nodedefs.js';
 // Single source of truth for the game file format. Used by the browser AND tools/check.mjs.
 import { ROAD_DEFAULTS, buildNetwork } from './roadmath.js';
 export const BUILDING_STYLES = {
@@ -30,7 +31,8 @@ export const BEHAVIORS = {
   lookAt:     { target:'entity name' },
 };
 export const GENERATORS = {
-  buildings: { boxes:[], styles:{}, cell:4, floor:3.2, seed:1 },
+  world:   { data:'games/florida.data.json', radius:3, start:[0,0], traffic:28, walkers:36 },
+  buildings: { boxes:[], styles:{}, graphs:{}, cell:4, floor:3.2, seed:1 },
   npcs:    { count:20, center:[0,0], radius:60, speed:1.5, seed:1, roles:[], places:{}, reactions:[], dialogue:{}, chat:['Lovely day.','Busy today?','Did you hear the news?','See you around.'], names:['Sam','Ava','Noah','Mia','Leo','Zoe','Kai','Ivy','Max','Ruby'] },
   roads:   ROAD_DEFAULTS,
   terrain: { size:400, segments:128, height:25, seed:1, flat:40, water:-3, material:'grass', feature:90 },
@@ -85,7 +87,8 @@ export function validate(doc, { roads = true } = {}) {
     const at=`generators[${i}]`; if (!GENERATORS[g.type]) return err(at,`unknown type "${g.type}".`+near(g.type,Object.keys(GENERATORS)));
     for (const k in g) if (k!=='type' && !(k in GENERATORS[g.type])) err(`${at}.${k}`,`not an option of ${g.type}.`+near(k,Object.keys(GENERATORS[g.type])));
     if (g.type==='roads' && roads) try { buildNetwork(g).problems.forEach(p=>err(at,p)); } catch (x) { err(at,'could not build the road network: '+x.message); }
-    if (g.type==='buildings') (g.boxes||[]).forEach((b,n)=>{ if(!(b.pos?.length===2 && b.size?.length===3)) err(`${at}.boxes[${n}]`,'needs pos [x,z] and size [w,h,d] with h above 0'); else if(b.size[1]<=0) err(`${at}.boxes[${n}].size`,'height must be above 0'); if(b.style && !BUILDING_STYLES[b.style] && !g.styles?.[b.style]) err(`${at}.boxes[${n}].style`,`unknown "${b.style}".`+near(b.style,Object.keys(BUILDING_STYLES))); });
+    if (g.type==='buildings') (g.boxes||[]).forEach((b,n)=>{ if(!(b.pos?.length===2 && b.size?.length===3)) err(`${at}.boxes[${n}]`,'needs pos [x,z] and size [w,h,d] with h above 0'); else if(b.size[1]<=0) err(`${at}.boxes[${n}].size`,'height must be above 0'); if(b.graph && !PRESETS[b.graph] && !g.graphs?.[b.graph]) err(`${at}.boxes[${n}].graph`,`no node graph "${b.graph}".`+near(b.graph,[...Object.keys(PRESETS),...Object.keys(g.graphs||{})])); if(b.style && !BUILDING_STYLES[b.style] && !g.styles?.[b.style]) err(`${at}.boxes[${n}].style`,`unknown "${b.style}".`+near(b.style,Object.keys(BUILDING_STYLES))); });
+    if (g.type==='buildings') for (const [n,graph] of Object.entries(g.graphs||{})) errors.push(...validateGraph(graph,`${at}.graphs.${n}`));
     if (g.type==='npcs') (g.roles||[]).forEach((role,n)=>{ if(role.work && !g.places?.[role.work]) err(`${at}.roles[${n}].work`,`no place "${role.work}".`); for(const s of role.schedule||[]) if(!['home','work'].includes(s.go) && !g.places?.[s.go]) err(`${at}.roles[${n}].schedule`,`no place "${s.go}".`); });
     if (g.type==='path' && !(Array.isArray(g.points)&&g.points.length>1)) err(at+'.points','need at least two [x,z] points');
   });

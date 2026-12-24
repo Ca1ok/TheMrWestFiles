@@ -6,9 +6,12 @@ import { BUILTIN } from './assets.js';
 import { drawingTools, addRoad, addBox } from './draw.js';
 import { ROAD_TYPES } from './roadmath.js';
 import { BUILDING_STYLES } from './schema.js';
+import { openNodeEditor } from './nodeui.js';
+import { NODES, PRESETS, validateGraph } from './nodedefs.js';
+import { evaluate } from './nodes.js';
 
 const $=s=>document.querySelector(s), params=new URLSearchParams(location.search);
-const LIST=['demo','quest','roadworks','town','empty'];
+const LIST=['florida','demo','quest','roadworks','town','empty'];
 let name=params.get('game')||'demo', doc, script, selected=null, history=[];
 const game=new Game($('#view'));
 const orbit=new OrbitControls(game.camera,game.renderer.domElement), gizmo=new TransformControls(game.camera,game.renderer.domElement);
@@ -68,6 +71,9 @@ drawingTools(game,orbit,{ mode:()=>tool.split(':')[0], done:({road,box})=>{ cons
   if(road) change(()=>addRoad(doc,road,kind));
   else { const h=Number(prompt('Height in metres',kind==='tower'?'64':kind==='house'?'6':'16')); if(h>0){ box.size[1]=h; change(()=>addBox(doc,{...box,style:kind})); } } } });
 
+const buildingGen=()=>{ let g=(doc.generators??=[]).find(x=>x.type==='buildings'); if(!g) doc.generators.push(g={type:'buildings',boxes:[]}); return g; };
+function saveGraph(n,graph,box,size){ change(()=>{ const g=buildingGen(); (g.graphs??={})[n]=graph; if(box==='new'){ const t=orbit.target; (g.boxes??=[]).push({ pos:[Math.round(t.x),Math.round(t.z)], size, graph:n }); } else if(box!==null) g.boxes[box].graph=n; }); }
+
 // ---- AI-facing API: every call returns plain data ----
 const west=window.west={
   game,
@@ -81,6 +87,13 @@ const west=window.west={
   road:(points,type='street')=>change(()=>addRoad(doc,points,type)),
   building:box=>change(()=>addBox(doc,box)),
   errors:()=>[...game.errors],
+  // building node graphs
+  nodeTypes:()=>structuredClone(NODES),
+  graphs:()=>structuredClone({ ...PRESETS, ...doc.generators?.find(g=>g.type==='buildings')?.graphs }),
+  setGraph:(n,graph)=>{ const bad=validateGraph(graph,n); if(bad.length) return Promise.resolve(bad); return change(()=>{ const g=buildingGen(); (g.graphs??={})[n]=graph; }); },
+  // try a graph without touching the game: piece count, triangle count and problems
+  testGraph:(graph,size=[16,16,12],params)=>{ const bad=validateGraph(graph); if(bad.length) return { problems:bad }; const r=evaluate(graph,size,{ params }); return { pieces:r.pieces.length, triangles:r.pieces.reduce((s,q)=>s+q.geo.attributes.position.count/3,0), problems:r.problems }; },
+  nodeEditor:()=>openNodeEditor({ graphs:doc.generators?.find(g=>g.type==='buildings')?.graphs, boxes:doc.generators?.find(g=>g.type==='buildings')?.boxes, onSave:saveGraph }),
   play:()=>setPlaying(true), stop:()=>setPlaying(false),
   screenshot:()=>game.renderer.domElement.toDataURL('image/png'),
   open,
@@ -92,6 +105,7 @@ $('#games').onchange=e=>open(e.target.value);
 for(const s of SHAPES) $('#add').add(new Option(s,'shape:'+s));
 for(const p of Object.keys(BUILTIN)) $('#add').add(new Option(p,'use:'+p));
 $('#add').onchange=e=>{ const [k,v]=e.target.value.split(':'); e.target.value=''; const t=orbit.target, d={name:v+'-'+(entities().length+1),[k]:v,pos:[Math.round(t.x),Math.round(Math.max(game.heightAt(t.x,t.z),0)+(k==='shape'?1:0)),Math.round(t.z)]}; selected=entities().length; change(()=>entities().push(d)); };
+$('#nodes').onclick=()=>window.west.nodeEditor();
 $('#play').onclick=()=>setPlaying(!game.playing);
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{ gizmo.setMode(b.dataset.mode); document.querySelectorAll('[data-mode]').forEach(x=>x.classList.toggle('on',x===b)); });
 $('#dup').onclick=()=>{ if(selected===null) return; const d=structuredClone(doc.entities[selected]); d.name=(d.name||'entity')+'-copy'; d.pos=(d.pos||[0,0,0]).map((v,i)=>i===0?v+2:v); selected=entities().length; change(()=>entities().push(d)); };

@@ -5,6 +5,8 @@ import { rng, material, BUILTIN } from './assets.js';
 import { buildRoads } from './roads.js';
 import { buildBuildings } from './buildings.js';
 import { buildPeople } from './people.js';
+import { buildWorld } from './world.js';
+import { worldLife } from './worldlife.js';
 
 function noise2(seed){
   const r=rng(seed), T=Array.from({length:65536},r), v=(x,y)=>T[(x&255)+(y&255)*256], f=t=>t*t*(3-2*t);
@@ -12,6 +14,7 @@ function noise2(seed){
 }
 
 const make = {
+  async world(g,o){ worldLife(g,o,await buildWorld(g,o)); },
   buildings(g,o){ buildBuildings(g,o); },
   npcs(g,o){ buildPeople(g,o); },
   roads(g,o){ buildRoads(g,o); },
@@ -107,4 +110,4 @@ function import_(g,parts,spots){
     mesh.castShadow=mesh.receiveShadow=true; mesh.name='scatter'; g.scene.add(mesh);
   }
 }
-export function generate(game,cfg){ make[cfg.type]?.(game,{...GENERATORS[cfg.type],...cfg}); }
+export function generate(game,cfg){ return make[cfg.type]?.(game,{...GENERATORS[cfg.type],...cfg}); }

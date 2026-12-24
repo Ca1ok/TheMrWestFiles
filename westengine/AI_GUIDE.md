@@ -57,6 +57,21 @@ Textures: grass dirt asphalt concrete brick wood metal sand windows checker tile
 ```
 `pos` is the centre `[x,z]`, `size` is `[width,height,depth]`. Overlapping or touching boxes with the same `rot` join into one building; a smaller taller box makes a setback tower; `y` lifts a box (overhangs get columns). Where boxes overlap the later one sets the style. Styles: office tower apartments brick house warehouse. Override any of it in `styles`, or per box with `color`.
 
+## Building node graphs (deep customisation)
+For anything the styles cannot do, give a box a graph: `{ "pos":[0,0], "size":[16,19.2,12], "graph":"deco" }`. Ready-made: apartments, deco, twist, townhouse, dome. Your own go in the buildings generator under `graphs`, and `params` on a box fills the graph's variables:
+```json
+{ "type":"buildings", "graphs": { "hex": { "params":{"turn":5}, "out":"all", "nodes": {
+  "core":{"type":"cylinder","sides":6}, "stack":{"type":"floors","in":"core","twist":"turn"}, "skin":{"type":"material","in":"stack","color":"#c9d8e6","metalness":0.6},
+  "fin":{"type":"box","size":[0.2,"BH",0.4],"at":[0,0,0.2]}, "fins":{"type":"facade","in":"stack","module":"fin","bay":2},
+  "all":{"type":"join","in":["skin","fins"]} } } },
+  "boxes":[ {"pos":[0,0],"size":[20,48,20],"graph":"hex","params":{"turn":8}} ] }
+```
+- Any number can be an expression: `+ - * / % ^`, comparisons, `a?b:c`, `min max floor ceil round abs sin cos sqrt rand(a,b)`, and `W H D FH` plus your params. `floors`/`array` add `i n`; a facade module adds `BW BH floor floors bay bays side`.
+- A module (for facade, scatter, edges) is just another node branch: x across the wall, y up, z out. `door` replaces the middle ground-floor bay on the front.
+- Only what reaches `out` is built: join the body with its windows and roof.
+- Code: `west.nodeTypes()`, `west.graphs()`, `west.testGraph(graph,[W,H,D])` (piece and triangle counts, problems) then `west.setGraph(name, graph)`. In the editor, "Building nodes" opens the visual version.
+- Graph buildings are solid (not enterable) and are not used by the `world` generator.
+
 ## NPCs
 ```json
 { "type": "npcs", "count": 20, "places": { "cafe": { "pos": [10,5], "restores": { "hunger": 12 } } },
@@ -87,6 +102,14 @@ Quests run in order. Give items with a `pickup` behavior or `g.give(item, n)`; c
 ## Testing
 `node westengine/tools/test.mjs` (needs Playwright) must pass after engine changes. In automation, `west.game.step(1/60)` advances the game without drawing.
 
+## Open worlds from map data
+```json
+{ "type": "world", "data": "games/florida.data.json", "start": [-30, 30], "radius": 3 }
+```
+Streams 384 m chunks around the player: terrain and relief, roads with junctions and furniture, streets, buildings, vegetation, airports, landmarks, traffic and walkers. M opens the map (click to travel). Every building in an open world can be walked into: go in the front door on foot (E leaves the car); in taller ones stand on the yellow pad at the back right and press R/T (or the on-screen buttons) to change floor. The data file holds zone grid, road lines, airports, districts and landmarks.
+
+Florida is built by `python3 westengine/tools/geo/import_florida.py <download folder>`; edit `tools/geo/places.json` for districts, streets, landmarks and swamps. Optional measured heights: `--dem image.png LOW HIGH` (greyscale over the importer's bounds; without it the coastal ridge is modelled).
+
 ## Rules script
 ```js
 export default (g) => {
@@ -101,4 +124,4 @@ export default (g) => {
 Editing calls resolve to the error list. Changes are a browser draft; use Export to get the file.
 
 ## Not included
-Multiplayer, skeletal animation editing (a .glb's first clip plays), visual shader or node editors, building interiors, native or console export.
+Multiplayer, skeletal animation editing (a .glb's first clip plays), visual shader editor, CSG cut-outs in node graphs, enterable interiors outside open worlds, native or console export.

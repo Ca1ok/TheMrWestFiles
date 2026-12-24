@@ -1,0 +1,12 @@
+{
+ "title": "South Florida",
+ "settings": { "time": 15.5, "dayLength": 1200, "fog": [700, 3200], "bloom": 0.2, "music": "calm", "sky": "#8fc6f0" },
+ "generators": [ { "type": "world", "data": "games/florida.data.json", "start": [-30, 30] } ],
+ "entities": [
+  { "name": "hero", "shape": "capsule", "size": [0.8, 1.8, 0.8], "pos": [-22, 4, 44], "color": "#e8a317", "behaviors": ["player"] },
+  { "name": "car", "shape": "box", "size": [2, 0.9, 4.4], "pos": [-30, 3, 30], "rot": [0, 90, 0], "color": "#e0362c",
+    "behaviors": [ { "type": "vehicle", "drive": true, "speed": 55, "accel": 24 } ],
+    "children": [ { "shape": "box", "size": [1.8, 0.6, 2.2], "pos": [0, 0.7, -0.3], "color": "#1c2533", "physics": "none" } ] }
+ ],
+ "ui": [ { "text": "WASD drive · E get out · M map (click to travel)", "anchor": "top-left", "size": 12 } ]
+}

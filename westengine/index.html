@@ -20,7 +20,7 @@ textarea{width:100%;box-sizing:border-box;font:12px ui-monospace,monospace;min-h
 @media(max-width:760px){#app{grid-template-columns:0 1fr 0}}
 </style>
 <div id="app">
- <div id="bar"><b>WestEngine</b><select id="games"></select><button id="play">▶ Play</button><button data-mode="translate" class="on">Move</button><button data-mode="rotate">Rotate</button><select id="add"><option value="">+ Add…</option></select><select id="tool"><option value="">Select tool</option></select><button id="dup">Duplicate</button><button id="del">Delete</button><button id="undo">Undo</button><button id="redo">Redo</button><button id="snap">Snap</button><button id="revert">Revert</button><button id="playtest">Test ↗</button><button id="save">Export</button><button id="open">Import</button><input id="file" type="file" accept=".json" hidden></div>
+ <div id="bar"><b>WestEngine</b><select id="games"></select><button id="play">▶ Play</button><button data-mode="translate" class="on">Move</button><button data-mode="rotate">Rotate</button><select id="add"><option value="">+ Add…</option></select><select id="tool"><option value="">Select tool</option></select><button id="nodes">Building nodes</button><button id="dup">Duplicate</button><button id="del">Delete</button><button id="undo">Undo</button><button id="redo">Redo</button><button id="snap">Snap</button><button id="revert">Revert</button><button id="playtest">Test ↗</button><button id="save">Export</button><button id="open">Import</button><input id="file" type="file" accept=".json" hidden></div>
  <div id="tree"></div><div id="view"></div>
  <div id="side"><div class="pad" id="label">Game</div><textarea id="json" spellcheck="false"></textarea><div class="pad"><button id="apply">Apply (Ctrl+Enter)</button></div></div>
 </div>
@@ -38,4 +38,10 @@ textarea{width:100%;box-sizing:border-box;font:12px ui-monospace,monospace;min-h
 .touch{display:none;position:absolute;right:10px;bottom:175px;flex-direction:column;gap:10px}
 .touch button{width:58px;height:58px;border-radius:50%;background:#0007;touch-action:none;user-select:none}
 @media(pointer:coarse){.touch{display:flex;gap:6px;bottom:20px}.touch button{width:52px;height:52px}.hud .top-right{top:165px}.minimap{top:56px;bottom:auto;width:110px;height:110px}}
+</style>
+<style>
+.mapscreen{display:flex;flex-direction:column;gap:8px;align-items:center;justify-content:center;pointer-events:auto}
+.mapscreen canvas{max-width:96%;max-height:86%;cursor:crosshair;border-radius:10px}
+.lift{bottom:90px;left:50%;transform:translateX(-110%)}.lift.down{transform:translateX(10%)}
+.mapbtn{position:absolute;left:10px;bottom:36px;pointer-events:auto;cursor:pointer;background:#000a;padding:6px 12px;border-radius:8px}
 </style>

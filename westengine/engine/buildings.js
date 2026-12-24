@@ -3,14 +3,45 @@
 import { THREE, CANNON } from '../vendor/vendor.js';
 import { material, rng } from './assets.js';
 import { BUILDING_STYLES } from './schema.js';
+import { PRESETS } from './nodedefs.js';
+import { evaluate, mergePieces, toGeometry } from './nodes.js';
+
+// boxes that name a node graph are built by that graph instead of a style
+function buildGraphs(g,cfg,boxes){
+  const merged=new Map(), graphs={ ...PRESETS, ...cfg.graphs }, M=new THREE.Matrix4(), Q=new THREE.Quaternion(), UP=new THREE.Vector3(0,1,0), ONE=new THREE.Vector3(1,1,1);
+  const addBody=(w,h,d,at,yaw)=>{ const body=new CANNON.Body({mass:0,shape:new CANNON.Box(new CANNON.Vec3(w/2,h/2,d/2))}); body.position.copy(at); body.quaternion.setFromEuler(0,yaw,0); g.world.addBody(body); };
+  boxes.forEach((b,n)=>{
+    const graph=graphs[b.graph]; if(!graph){ g.log(`buildings: no node graph "${b.graph}"`); return; }
+    const a=(b.rot||0)*Math.PI/180, [W,,D]=b.size, co=Math.cos(a), si=Math.sin(a);
+    const base=Math.max(...[[0,0],[1,1],[1,-1],[-1,1],[-1,-1]].map(([u,v])=>g.heightAt(b.pos[0]+(u*W*co+v*D*si)/2,b.pos[1]+(-u*W*si+v*D*co)/2)))+(b.y||0);
+    M.compose(new THREE.Vector3(b.pos[0],base,b.pos[1]),Q.setFromAxisAngle(UP,a),ONE);
+    const { pieces, problems }=evaluate(graph,b.size,{ floor:cfg.floor, seed:cfg.seed*31+n, params:b.params });
+    problems.forEach(p=>g.log(`buildings: graph "${b.graph}": ${p}`));
+    const doors=new Set();
+    for(const q of pieces){
+      if(q.collide){ if(q.vol){ const P=q.vol.poly, A=P[0], B=P[1], L=Math.hypot(A[0]-B[0],A[1]-B[1])||1, u=[(A[0]-B[0])/L,(A[1]-B[1])/L];
+            const along=P.map(p=>p[0]*u[0]+p[1]*u[1]), across=P.map(p=>-p[0]*u[1]+p[1]*u[0]), s=(Math.max(...along)+Math.min(...along))/2, t=(Math.max(...across)+Math.min(...across))/2;
+            const at=new THREE.Vector3(u[0]*s-u[1]*t,q.vol.y+q.vol.h/2,u[1]*s+u[0]*t).applyMatrix4(M), w=Math.max(...along)-Math.min(...along), d=Math.max(...across)-Math.min(...across);
+            addBody(w,q.vol.h,d,at,a-Math.atan2(u[1],u[0]));
+            if(q.vol.y<0.5) g.blocks.push([at.x-w/2,at.z-d/2,at.x+w/2,at.z+d/2]); }
+          else { q.geo.computeBoundingBox(); const bb=q.geo.boundingBox, size=bb.getSize(new THREE.Vector3()), at=bb.getCenter(new THREE.Vector3()).applyMatrix4(M); if(size.x>0.2&&size.z>0.2&&size.y>0.2) addBody(size.x,size.y,size.z,at,a); } }
+      if(q.door&&!doors.has(String(q.door))){ doors.add(String(q.door)); g.doors.push({ pos:new THREE.Vector3(...q.door).applyMatrix4(M), style:b.graph }); }
+      q.geo.applyMatrix4(M);
+    }
+    mergePieces(pieces,merged);
+  });
+  for(const { def, v } of merged.values()){ const { night, ...look }=def, m=material({ ...look, double:true }), mesh=new THREE.Mesh(toGeometry(v),m); mesh.castShadow=mesh.receiveShadow=true; mesh.name='building'; g.scene.add(mesh);
+    if(night){ m.emissive.set('#ffc873'); m.emissiveIntensity=0; g.nightGlow.push({ m, power:0.5 }); } }
+}
 
 export function buildBuildings(g,cfg){
   const CW=cfg.cell, FH=cfg.floor, styles={}; for(const k in {...BUILDING_STYLES,...cfg.styles}) styles[k]={...BUILDING_STYLES.office,...BUILDING_STYLES[k],...cfg.styles[k]};
   const groups=new Map(); // boxes sharing a rotation share a grid
-  for(const b of cfg.boxes){ const rot=(((b.rot||0)%360)+360)%360; (groups.get(rot)||groups.set(rot,[]).get(rot)).push(b); }
+  for(const b of cfg.boxes){ if(b.graph) continue; const rot=(((b.rot||0)%360)+360)%360; (groups.get(rot)||groups.set(rot,[]).get(rot)).push(b); }
   g.doors??=[]; g.blocks??=[];
   const meshes=new Map(); const quad=(key,def,pts,uvs)=>{ let m=meshes.get(key); if(!m) meshes.set(key,m={def,v:[],uv:[],i:[]}); const n=m.v.length/3; pts.forEach(p=>m.v.push(p.x,p.y,p.z)); (uvs||[[0,0],[1,0],[1,1],[0,1]]).forEach(u=>m.uv.push(...u)); m.i.push(n,n+1,n+2,n,n+2,n+3); };
   const r=rng(cfg.seed); g.nightGlow??=[];
+  buildGraphs(g,cfg,cfg.boxes.filter(b=>b.graph));
   for(const [rot,boxes] of groups){
     const a=rot*Math.PI/180, co=Math.cos(a), si=Math.sin(a), world=(x,y,z)=>new THREE.Vector3(x*co+z*si,y,-x*si+z*co), local=(x,z)=>[x*co-z*si,x*si+z*co];
     const cells=new Map(), key=(i,y,k)=>i+','+y+','+k;
