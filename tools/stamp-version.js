@@ -7,7 +7,7 @@ const fs = require('fs'), path = require('path'), crypto = require('crypto'), ro
 const SKIP_DIR = new Set(['.git', '.github', 'node_modules', 'tests', 'tools', 'lab-cache', 'market']), SKIP_FILE = new Set(['version.json', 'CNAME', 'robots.txt']), SKIP_EXT = new Set(['.md', '.py']);
 const out = {};
 (function walk(d){ for(const n of fs.readdirSync(d, { withFileTypes: true })){ const p = path.join(d, n.name), rel = path.relative(root, p).split(path.sep).join('/');
-  if(n.isDirectory()){ if(!SKIP_DIR.has(n.name)) walk(p); continue; } if(SKIP_FILE.has(n.name) || SKIP_EXT.has(path.extname(n.name))) continue;
+  if(n.isDirectory()){ if(!SKIP_DIR.has(n.name) && rel !== 'data/victoria') walk(p); continue; } if(SKIP_FILE.has(n.name) || SKIP_EXT.has(path.extname(n.name))) continue;
   out[rel] = crypto.createHash('sha1').update(fs.readFileSync(p)).digest('hex').slice(0, 10); } })(root);
 const keys = Object.keys(out).sort(), v = crypto.createHash('sha1').update(keys.map(k => k + ':' + out[k]).join('\n')).digest('hex').slice(0, 12);
 const json = JSON.stringify({ v, files: out }), file = path.join(root, 'version.json');

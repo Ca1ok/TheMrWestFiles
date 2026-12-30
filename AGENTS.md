@@ -12,6 +12,13 @@ Static site on GitHub Pages (no build step, no npm deps at runtime). A browser "
 - Reply short: what changed, what's untested, files to delete. No fluff.
 - Verify in a real headless browser before delivering (see §9). Don't claim tested what wasn't.
 
+## 0V. VICTORIA beta map (2026-12-30): the admin-only BETA map is now Victoria; it replaces Westnida (0a/0b are history, that code is no longer loaded by boot.js)
+- Code: `os/realworld/vic/` (vic.js renderer + player, worker.js tile meshes, models.js trees + car, shared.js terrain, barrier.js state border). Self-contained; does not use the old engine. boot.js loads it only for an admin with the beta switch on.
+- Data: `data/victoria/` (generated, 1 km tiles in `t*.bin` bundles; skipped by stamp-version.js). Rebuild: `tools/victoria/trees.py` then `tools/victoria/build_runtime.py` (inputs: the Victoria data pack + citycut's trees.pmtiles and building-enrichment.pmtiles).
+- Scale is 1:1 (metres, eye 1.7 m). Real: roads, footprints (inner Melbourne), address points, building use (City of Melbourne), trees (Greater Melbourne), PTV stops, parks, water. Styled, not real: colours, materials, house shapes, forest trees outside the tree survey.
+- WestMap (the app) still shows Westnida for admins; the in-world map (M) is the Victoria one.
+- The data files are public on GitHub Pages: only the switch is admin-gated.
+
 ## 0a. WESTNIDA REBUILD from the owner's world export (2026-12-22) — overrides 0b and the BETA MAP sections where they differ
 The owner is sending `world_export` (25 zips, index `world_export_INDEX.json` + `HOW_TO_READ.md`) one file at a time, bottom layer first. The map is being rebuilt FROM SCRATCH on it; the picture-derived roads/buildings are gone.
 - Coordinates: game x = export X, game z = -export Y, metres 1:1, bounds x -13000..7000, z -11000..9000.
