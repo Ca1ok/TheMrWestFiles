@@ -100,7 +100,7 @@ vec3 surface(vec3 c, float m, vec2 uv, vec3 p, vec3 n, vec3 view, float d, out f
     function gridIndex(n){ const a = new Uint32Array(n * n * 6); let k = 0; for(let j = 0; j < n; j++) for(let i = 0; i < n; i++){ const p = j * (n + 1) + i; a.set([p, p + n + 1, p + 1, p + 1, p + n + 1, p + n + 2], k); k += 6; } return a; }
     let gIdx = null, gIdxBuf = null;
     function upload(m){
-      const t = { signs: m.signs, x: m.x, z: m.z, lod: m.lod, names: m.names, labels: m.labels, segs: new Float32Array(m.segs), n: m.mesh.byteLength / 24 };
+      const t = { decks: m.decks, signs: m.signs, x: m.x, z: m.z, lod: m.lod, names: m.names, labels: m.labels, segs: new Float32Array(m.segs), n: m.mesh.byteLength / 24 };
       t.vao = gl.createVertexArray(); gl.bindVertexArray(t.vao); t.buf = vbo(m.mesh);
       attr(0, 3, gl.FLOAT, false, 24, 0); attr(1, 3, gl.BYTE, true, 24, 12); attr(2, 4, gl.UNSIGNED_BYTE, false, 24, 16); attr(3, 2, gl.SHORT, false, 24, 20);
       t.inst = vbo(m.inst); t.runs = m.runs; t.tv = treeModels.map(set => set.map(o => { const vao = gl.createVertexArray(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, o.buf); attr(0, 3, gl.FLOAT, false, 40, 0); attr(1, 3, gl.FLOAT, false, 40, 12); attr(2, 3, gl.FLOAT, false, 40, 24); gl.enableVertexAttribArray(4); gl.enableVertexAttribArray(5); gl.vertexAttribDivisor(4, 1); gl.vertexAttribDivisor(5, 1); return vao; }));
@@ -151,6 +151,13 @@ vec3 surface(vec3 c, float m, vec2 uv, vec3 p, vec3 n, vec3 view, float d, out f
       }
       return hit;
     }
+    function floorAt(x, z, cur){
+      let y = W.height(x, z);
+      const t = tiles.get(Math.floor(x / T) + ',' + Math.floor(z / T)); if(!t) return y;
+      for(const [ox, oz] of [[0,0],[-1,0],[1,0],[0,-1],[0,1]]){ const n = tiles.get((t.x + ox) + ',' + (t.z + oz)); if(!n) continue; const d = n.decks, lx = x - n.x * T, lz = z - n.z * T;
+        for(let i = 0; i < d.length; i += 7){ const dx = d[i+3] - d[i], dz = d[i+4] - d[i+1], u = Math.max(0, Math.min(1, ((lx - d[i]) * dx + (lz - d[i+1]) * dz) / (dx * dx + dz * dz || 1))); if(Math.hypot(lx - d[i] - dx * u, lz - d[i+1] - dz * u) > d[i+6] / 2 + .6) continue; const h = d[i+2] + (d[i+5] - d[i+2]) * u + .1; if(h > y && h <= cur + 1.3) y = h; } }
+      return y;
+    }
     function step(dt){
       const k = c => keys.has(c) ? 1 : 0, fwd = k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown') - stick.y, side = k('KeyD') - k('KeyA') + stick.x, turn = k('ArrowRight') - k('ArrowLeft');
       const prev = { x: P.x, z: P.z }; let mx = 0, mz = 0; const run = k('ShiftLeft') || k('ShiftRight');
@@ -174,7 +181,7 @@ vec3 surface(vec3 c, float m, vec2 uv, vec3 p, vec3 n, vec3 view, float d, out f
       if(!P.fly && !W.isLand(P.x, P.z) && W.isLand(prev.x, prev.z)){ P.x = prev.x; P.z = prev.z; P.speed = 0; }
       const hit = barrier(prev, P, P.yaw);
       if(hit){ P.x = hit.x; P.z = hit.z; P.yaw = hit.heading; P.x += Math.sin(P.yaw) * 10; P.z -= Math.cos(P.yaw) * 10; P.speed = 0; P.noWarn = 2.5; }
-      const g = W.height(P.x, P.z);
+      const g = P.fly ? W.height(P.x, P.z) : floorAt(P.x, P.z, P.y);
       if(P.fly){ P.y += ((keys.has('Space') ? 1 : 0) - k('KeyC')) * (run ? 300 : 40) * dt; P.y = Math.max(g, P.y); P.vy = 0; }
       else { if(keys.has('Space') && !P.car && P.y <= g + .01) P.vy = 4.2; P.vy -= 12 * dt; P.y += P.vy * dt; if(P.y < g || (P.car)){ P.y = g; P.vy = 0; } }
       P.noWarn = Math.max(0, P.noWarn - dt);
@@ -318,7 +325,7 @@ vec3 surface(vec3 c, float m, vec2 uv, vec3 p, vec3 n, vec3 view, float d, out f
       }
       if(!hit) return;
       const [px, pz, dx, dz, w] = hit, l = Math.hypot(dx, dz), off = P.fly ? 0 : Math.max(0, w / 2 - 1.8);
-      P.x = t.x * T + px - dz / l * off; P.z = t.z * T + pz + dx / l * off; P.yaw = Math.atan2(dx, -dz); P.y = W.height(P.x, P.z) + (P.fly ? 60 : 0);
+      P.x = t.x * T + px + dz / l * off; P.z = t.z * T + pz - dx / l * off; P.yaw = Math.atan2(dx, -dz); P.y = W.height(P.x, P.z) + (P.fly ? 60 : 0);
     }
     function goTo(x, z){ P.snap = true; P.x = x; P.z = z; P.speed = 0; P.vy = 0; P.y = W.height(x, z) + (P.fly ? 60 : 0); }
 

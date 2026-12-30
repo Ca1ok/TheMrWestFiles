@@ -13,6 +13,7 @@ Static site on GitHub Pages (no build step, no npm deps at runtime). A browser "
 - Verify in a real headless browser before delivering (see §9). Don't claim tested what wasn't.
 
 ## 0V. VICTORIA beta map (2026-12-30): the admin-only BETA map is now Victoria; it replaces Westnida (0a/0b are history, that code is no longer loaded by boot.js)
+- Roads (2026-12-31): build_runtime.py derives junctions (cell `J`), court bowls (`C`) and overpasses (per-point lift on `r` rows) from the road network; class codes are cls +16 one-way / +32 reversed. The source data has no layer/bridge/signal tags, so which road is on top, deck height (5.8 m) and signal/give-way placement are inferred by rule, not surveyed.
 - Code: `os/realworld/vic/` (vic.js renderer + player, worker.js tile meshes, models.js trees + car, shared.js terrain, barrier.js state border). Self-contained; does not use the old engine. boot.js loads it only for an admin with the beta switch on.
 - Data: `data/victoria/` (generated, 1 km tiles in `t*.bin` bundles; skipped by stamp-version.js). Rebuild: `tools/victoria/trees.py` then `tools/victoria/build_runtime.py` (inputs: the Victoria data pack + citycut's trees.pmtiles and building-enrichment.pmtiles).
 - Also: `tools/victoria/se.py` adds real footprints for Dandenong-Berwick (citycut release "building-enrichment-latest" as enr_gm.pmtiles); run it before build_runtime.py. City landmarks are hand-modelled in worker.js (LANDMARKS).

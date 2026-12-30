@@ -35,17 +35,21 @@ def rel(k, pts):   # decimetres from the cell's corner, delta coded
     q[1:] -= q[:-1].copy()
     return q.ravel().tolist()
 
-def lines(pts, layer, head, name=None):
+def lines(pts, layer, head, name=None, lift=None):
     a = np.asarray(pts, float)
+    if lift is not None: a = np.column_stack([a, lift])
     out = [a[0]]
     for p, q in zip(a[:-1], a[1:]):
-        n = max(1, int(math.ceil(math.hypot(*(q - p)) / 80)))
+        n = max(1, int(math.ceil(math.hypot(*(q[:2] - p[:2])) / 80)))
         for i in range(1, n + 1): out.append(p + (q - p) * i / n)
     run, key = [out[0]], None
     def flush():
         if key is None or len(run) < 2: return
         _, c = cell((key[0] + .5) * T, (key[1] + .5) * T)
-        add(c, layer, head + ([sid(c, name)] if name is not None else []) + [rel(key, run)])
+        r = np.array(run)
+        row = head + ([sid(c, name)] if name is not None else []) + [rel(key, r[:, :2])]
+        if lift is not None and r[:, 2].max() > .2: row.append(np.round(r[:, 2] * 10).astype(int).tolist())
+        add(c, layer, row)
     for p, q in zip(out[:-1], out[1:]):
         m = (p + q) / 2; k = (int(m[0] // T), int(m[1] // T))
         if k != key: flush(); run, key = [p], k
@@ -70,12 +74,13 @@ def poly_cells(g, layer):
     rec(g, int(b[0] // T), int(b[1] // T), int(b[2] // T) + 1, int(b[3] // T) + 1)
 
 ROADS = ['motorway', 'motorway_link', 'trunk', 'trunk_link', 'primary', 'primary_link', 'secondary', 'secondary_link', 'tertiary', 'tertiary_link', 'unclassified', 'residential', 'living_street']
-overview, blds, lots, shops = [], [], [], []
+overview, blds, lots, shops, roads = [], [], [], [], []
 for n, f in enumerate(sorted(glob.glob(f'{P}/tiles/*.json.gz'))):
     t = json.load(gzip.open(f, 'rt', encoding='utf-8'))
     for cls, name, ref, speed, extra, pts in t.get('roads', []):
         i = ROADS.index(cls) if cls in ROADS else 11
-        lines(pts, 'r', [i], name or ref)
+        ow = str(extra.get('oneway', '')).lower(); ow = -1 if ow == '-1' or extra.get('reversed') and ow in ('yes', 'true', '1') else 1 if ow in ('yes', 'true', '1') else 0
+        roads.append((i, name or ref, ow, np.asarray(pts, float)))
         if i < 7 and i % 2 == 0:
             overview.append([i, np.round(np.array(shapely.LineString(pts).simplify(120).coords)).astype(int).ravel().tolist()])
     for g, surf, flags, name, pts in t.get('tracks', []): lines(pts, 't', [])
@@ -95,6 +100,113 @@ se = json.load(gzip.open(f'{X}/se.json.gz', 'rt'))
 have = shapely.STRtree([shapely.Polygon(b[0]) for b in blds])
 dup = set(have.query([shapely.Polygon(b[0]).centroid for b in se], predicate='intersects')[0].tolist())
 blds += [b for i, b in enumerate(se) if i not in dup]; print('added footprints', len(se) - len(dup), flush=True)
+KINDS_ = None
+# ---- road network: junctions, dead ends, grade separation ----
+WIDTH = [22, 7, 14, 6, 13, 6, 11, 5.5, 9, 5, 7, 7.5, 5]
+def key(p): return (int(round(p[0])), int(round(p[1])))
+deg = collections.Counter()
+for _, _, _, a in roads:
+    ks = [key(p) for p in a]
+    for u, v in zip(ks[:-1], ks[1:]):
+        if u != v: deg[u] += 1; deg[v] += 1
+arms = collections.defaultdict(list); ends = {}
+for c_, _, ow, a in roads:
+    for i in range(len(a)):
+        k = key(a[i])
+        if deg[k] < 3 and deg[k] != 1: continue
+        for j, out_ in ((i + 1, 1), (i - 1, -1)):
+            if 0 <= j < len(a):
+                d = a[j] - a[i]
+                if math.hypot(*d) > .5:
+                    arrive = ow == 0 or ow == -out_          # can traffic drive INTO the node along this arm
+                    arms[k].append((int(round(math.degrees(math.atan2(d[1], d[0])))) % 360, c_, int(arrive) + (2 if ow else 0)))
+                    if deg[k] == 1: ends[k] = (c_, a[i], d)
+print('junction nodes', sum(1 for v in arms.values() if len(v) > 2), flush=True)
+# crossings with no shared node = one road passes over the other
+geo = [shapely.LineString(a) for _, _, _, a in roads]; rtree = shapely.STRtree(geo)
+qa, qb = rtree.query(np.array(geo, object), predicate='crosses')
+crossings = []
+for i, j in zip(qa.tolist(), qb.tolist()):
+    if j <= i: continue
+    ci, cj = roads[i][0], roads[j][0]
+    if min(ci, cj) > 5: continue                       # two small streets crossing without a node is usually a data artefact
+    pt = shapely.intersection(geo[i], geo[j])
+    for q in getattr(pt, 'geoms', [pt]):
+        if q.geom_type != 'Point': continue
+        P_ = np.array([q.x, q.y])
+        if min(np.hypot(*(roads[i][3] - P_).T).min(), np.hypot(*(roads[j][3] - P_).T).min()) < 2.5: continue
+        def seg(r):
+            a = roads[r][3]; u = a[:-1]; v = a[1:] - u; l2 = (v * v).sum(1); t = np.clip(((P_ - u) * v).sum(1) / np.maximum(l2, 1e-9), 0, 1); k = int(np.argmin(np.hypot(*(u + v * t[:, None] - P_).T))); return v[k] / max(math.sqrt(l2[k]), 1e-9)
+        if abs(float(np.dot(seg(i), seg(j)))) > .94: continue
+        # which is on top: the other road goes over a freeway, a ramp goes over a mainline, otherwise the busier road
+        m_i, m_j = ci in (0, 2), cj in (0, 2)
+        if m_i != m_j: top = j if m_i else i
+        elif (ci % 2 == 1 and ci < 10) != (cj % 2 == 1 and cj < 10): top = i if ci % 2 == 1 else j
+        else: top = i if ci <= cj else j
+        crossings.append((top, j if top == i else i, P_))
+print('grade separations', len(crossings), flush=True)
+def densify(a, step=20):
+    out = [a[0]]
+    for p, q in zip(a[:-1], a[1:]):
+        n = max(1, int(math.ceil(math.hypot(*(q - p)) / step)))
+        out += [p + (q - p) * k / n for k in range(1, n + 1)]
+    return np.array(out)
+if crossings:
+    zone = shapely.STRtree(shapely.points([c[2] for c in crossings]))
+    nearby = set(zone.query(np.array(geo, object), predicate='dwithin', distance=170)[0].tolist())
+    dense = {}
+    for r in nearby:
+        a = densify(roads[r][3])
+        # put an exact vertex at every crossing on the upper road
+        dense[r] = a
+    for top, under, P_ in crossings:
+        a = dense[top]; u = a[:-1]; v = a[1:] - u; l2 = (v * v).sum(1); t = np.clip(((P_ - u) * v).sum(1) / np.maximum(l2, 1e-9), 0, 1); k = int(np.argmin(np.hypot(*(u + v * t[:, None] - P_).T)))
+        dense[top] = np.insert(a, k + 1, P_, axis=0)
+    adj = collections.defaultdict(set); klass = collections.defaultdict(set)
+    for r, a in dense.items():
+        ks = [key(p) for p in a]
+        for u, v in zip(ks[:-1], ks[1:]):
+            if u != v:
+                l = math.hypot(u[0] - v[0], u[1] - v[1]); adj[u].add((v, l, r)); adj[v].add((u, l, r))
+    lift = {}; unders = collections.defaultdict(set)
+    for top, under, P_ in crossings: unders[key(P_)].add(under)
+    import heapq
+    H, FLAT, RAMP = 5.8, 14.0, 110.0
+    for top, under, P_ in crossings:
+        s0 = key(P_); best = {s0: 0.0}; h = [(0.0, s0)]
+        while h:
+            d, n_ = heapq.heappop(h)
+            if d > best[n_]: continue
+            x = min(1.0, max(0.0, (d - FLAT) / (RAMP - FLAT))); z = H * (1 - x * x * (3 - 2 * x))
+            if z > lift.get(n_, 0): lift[n_] = z
+            for m_, l, r in adj[n_]:
+                if r in unders[s0]: continue
+                nd = d + l
+                if nd < RAMP and nd < best.get(m_, 1e9): best[m_] = nd; heapq.heappush(h, (nd, m_))
+for idx, (c_, nm, ow, a) in enumerate(roads):
+    z = None
+    if crossings and idx in dense:
+        a = dense[idx]; under_here = [P_ for t_, u_, P_ in crossings if u_ == idx] if False else None
+        z = np.array([lift.get(key(p), 0.0) for p in a])
+    lines(a, 'r', [c_ + (16 if ow == 1 else 32 if ow == -1 else 0)], nm, z)      # +16 one-way along the points, +32 against
+print('roads written', flush=True)
+for k, v in arms.items():
+    if len(v) < 3 or any(c_ == 0 for _, c_, _ in v): continue
+    major = sum(1 for _, c_, _ in v if c_ in (2, 4, 6, 8))
+    signal = int(len(v) >= 4 and major >= 4 and any(c_ <= 6 for _, c_, _ in v) or major >= 3 and sum(1 for _, c_, _ in v if c_ <= 6) >= 3)
+    _, c = cell(*k)
+    cx, cz = int(k[0] // T), int(k[1] // T)
+    add(c, 'J', [int((k[0] - cx * T) * 10), int((k[1] - cz * T) * 10), int(round((lift.get(k, 0) if crossings else 0) * 10)), signal, [x for arm in v for x in arm]])
+# dead-end streets get a turning bowl
+cand = [(k, v) for k, v in ends.items() if v[0] in (11, 12)]
+if cand:
+    ep = shapely.points([v[1] for _, v in cand]); hit = rtree.query(ep, predicate='dwithin', distance=14)
+    count = collections.Counter(hit[0].tolist())
+    for n_, (k, (c_, p, d)) in enumerate(cand):
+        if count[n_] > 1: continue
+        _, c = cell(*p); cx, cz = int(p[0] // T), int(p[1] // T)
+        add(c, 'C', [int((p[0] - cx * T) * 10), int((p[1] - cz * T) * 10), int(round(math.degrees(math.atan2(d[1], d[0])))) % 360])
+del arms, deg, geo, rtree, adj
 KINDS = ['shed', 'house', 'commercial_or_multi_unit', 'warehouse_or_large', 'apartment_or_office', 'tower', 'commercial']
 from pmtiles.reader import MmapSource, all_tiles
 import mapbox_vector_tile as mvt
