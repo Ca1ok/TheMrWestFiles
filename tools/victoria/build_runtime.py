@@ -91,6 +91,10 @@ for n, f in enumerate(sorted(glob.glob(f'{P}/tiles/*.json.gz'))):
     blds += t.get('buildings', []); lots += t.get('lots', []); shops += [p for p in t.get('pois', [])]
     if n % 200 == 0: print('tile', n, len(cells), flush=True)
 
+se = json.load(gzip.open(f'{X}/se.json.gz', 'rt'))
+have = shapely.STRtree([shapely.Polygon(b[0]) for b in blds])
+dup = set(have.query([shapely.Polygon(b[0]).centroid for b in se], predicate='intersects')[0].tolist())
+blds += [b for i, b in enumerate(se) if i not in dup]; print('added footprints', len(se) - len(dup), flush=True)
 KINDS = ['shed', 'house', 'commercial_or_multi_unit', 'warehouse_or_large', 'apartment_or_office', 'tower', 'commercial']
 from pmtiles.reader import MmapSource, all_tiles
 import mapbox_vector_tile as mvt
@@ -105,7 +109,7 @@ def tile_ll(z, x, y, ext, a):
 bg = [shapely.Polygon(b[0]) for b in blds]; tree = shapely.STRtree(bg)
 # real building use (zoning / council land-use survey)
 USES = ['', 'residential', 'commercial', 'retail', 'mixed_use', 'industrial', 'civic', 'recreation', 'outbuilding']
-use = [0] * len(blds); up, uv = [], []
+use = [b[8] if len(b) > 8 else 0 for b in blds]; up, uv = [], []
 for z, x, y, d in decoded(f'{X}/enrich.pmtiles'):
     L = d.get('building_enrichment')
     if not L: continue
@@ -129,13 +133,17 @@ sp = shapely.STRtree(shapely.points([[s[0], s[1]] for s in shops]))
 q = sp.query(lp, predicate='dwithin', distance=10)[0]; isshop = np.zeros(len(lots), bool); isshop[q] = True
 seen = {}; kept = 0
 for i, (x, z, yaw, num, street, sub) in enumerate(lots):
-    if near[i]: continue
+    if near[i]:
+        k, c = cell(x, z); add(c, 'h', [int(round((x - k[0] * T) * 10)), int(round((z - k[1] * T) * 10)), 0, sid(c, f'{num} {street}, {sub}'), 0, 0]); continue    # address label only
     gk = (int(x // 6), int(z // 6))
     if gk in seen: seen[gk][5] += 1; continue
     k, c = cell(x, z)
     row = [int(round((x - k[0] * T) * 10)), int(round((z - k[1] * T) * 10)), -999 if yaw is None else yaw, sid(c, f'{num} {street}, {sub}'), int(isshop[i]), 1]
     add(c, 'h', row); seen[gk] = row; kept += 1
 print('houses', kept, flush=True)
+for px, pz, name, brand, cat in shops:
+    if name or brand:
+        k, c = cell(px, pz); add(c, 'o', [int(round((px - k[0] * T) * 10)), int(round((pz - k[1] * T) * 10)), sid(c, name or brand)])
 
 del lots, blds, bg, tree, shops, lp, sp, seen, up, uv, cent; import gc; gc.collect()
 # ---- real trees (Greater Melbourne): one per 5 m square ----

@@ -15,6 +15,7 @@ Static site on GitHub Pages (no build step, no npm deps at runtime). A browser "
 ## 0V. VICTORIA beta map (2026-12-30): the admin-only BETA map is now Victoria; it replaces Westnida (0a/0b are history, that code is no longer loaded by boot.js)
 - Code: `os/realworld/vic/` (vic.js renderer + player, worker.js tile meshes, models.js trees + car, shared.js terrain, barrier.js state border). Self-contained; does not use the old engine. boot.js loads it only for an admin with the beta switch on.
 - Data: `data/victoria/` (generated, 1 km tiles in `t*.bin` bundles; skipped by stamp-version.js). Rebuild: `tools/victoria/trees.py` then `tools/victoria/build_runtime.py` (inputs: the Victoria data pack + citycut's trees.pmtiles and building-enrichment.pmtiles).
+- Also: `tools/victoria/se.py` adds real footprints for Dandenong-Berwick (citycut release "building-enrichment-latest" as enr_gm.pmtiles); run it before build_runtime.py. City landmarks are hand-modelled in worker.js (LANDMARKS).
 - Scale is 1:1 (metres, eye 1.7 m). Real: roads, footprints (inner Melbourne), address points, building use (City of Melbourne), trees (Greater Melbourne), PTV stops, parks, water. Styled, not real: colours, materials, house shapes, forest trees outside the tree survey.
 - WestMap (the app) still shows Westnida for admins; the in-world map (M) is the Victoria one.
 - The data files are public on GitHub Pages: only the switch is admin-gated.

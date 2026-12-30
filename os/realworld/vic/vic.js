@@ -6,7 +6,7 @@
   const SPAWN = [300, 560];
   function create(K){
     const OS = K.facade, screen = document.getElementById('screen'), coarse = matchMedia('(pointer:coarse)').matches;
-    let root, cv, gl, prog, gprog, farProg, skyProg, iprog, mprog, depth, idepth, smTex, smFb, treeModels, carBody, wheel, spin = 0, steer = 0, W, meta, ov, barrier, running = false, raf = 0, ready = null, last = 0, held = false, mapOpen = false;
+    let sprog, signs, root, cv, gl, prog, gprog, farProg, skyProg, iprog, mprog, depth, idepth, smTex, smFb, treeModels, carBody, wheel, spin = 0, steer = 0, W, meta, ov, barrier, running = false, raf = 0, ready = null, last = 0, held = false, mapOpen = false;
     const tiles = new Map(), pending = new Map(), workers = []; let far = null;
     const P = { x: SPAWN[0], z: SPAWN[1], y: 0, vy: 0, yaw: Math.PI, pitch: -.02, car: false, speed: 0, fly: false, third: false, noWarn: 0, snap: true };
     const keys = new Set(), stick = { x: 0, y: 0 }; let radius = coarse ? 2 : 3;
@@ -83,6 +83,9 @@ vec3 surface(vec3 c, float m, vec2 uv, vec3 p, vec3 n, vec3 view, float d, out f
         'in vec3 col; in vec3 w; in vec3 nn; in float mat; out vec4 o;' + COMMON + '\nvoid main(){ vec3 v=normalize(w), n=normalize(nn); if(dot(n,v)>0.) n=-n; vec3 r=reflect(v,n); vec3 env=mix(vec3(.22,.22,.21), vec3(.66,.79,.95), smoothstep(-.1,.45,r.y)); vec3 c=light(col,n,w); float f=pow(1.-abs(dot(v,n)),3.); if(mat>12.5 && mat<13.5) c=mix(c,env,.14+.5*f)+vec3(1.,.95,.8)*pow(max(dot(r,L),0.),80.); else if(mat>13.5 && mat<14.5) c=mix(c,env,.40+.5*f)+vec3(1.,.95,.8)*pow(max(dot(r,L),0.),200.)*1.5; else if(mat>14.5) c=col; o=vec4(haze(c,length(w.xz)),1); }');
       depth = program('layout(location=0) in vec3 p; uniform mat4 mvp; uniform vec3 off; void main(){ gl_Position=mvp*vec4(p+off,1); }', 'void main(){}');
       idepth = program('layout(location=0) in vec3 p; layout(location=4) in vec3 at; layout(location=5) in vec2 sz; uniform mat4 mvp; uniform vec3 off; void main(){ float a=fract(at.x*.137+at.z*.291)*6.2832; mat2 R=mat2(cos(a),sin(a),-sin(a),cos(a)); vec3 q=vec3(p.x*sz.y, p.y*sz.x, p.z*sz.y); q.xz=R*q.xz; gl_Position=mvp*vec4(q+at+off,1); }', 'void main(){}');
+      sprog = program('layout(location=0) in vec3 p; layout(location=1) in vec2 t; uniform mat4 mvp; out vec2 uv; void main(){ uv=t; gl_Position=mvp*vec4(p,1); }', 'in vec2 uv; uniform sampler2D tex; out vec4 o; void main(){ o=texture(tex,uv); }');
+      signs = { vao: gl.createVertexArray(), buf: gl.createBuffer(), tex: gl.createTexture(), list: [], at: null, cv: document.createElement('canvas') }; signs.cv.width = signs.cv.height = 1024;
+      gl.bindVertexArray(signs.vao); gl.bindBuffer(gl.ARRAY_BUFFER, signs.buf); attr(0, 3, gl.FLOAT, false, 20, 0); attr(1, 2, gl.FLOAT, false, 20, 12); gl.bindVertexArray(null);
       /* shadow map */
       smTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, smTex); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, 2048, 2048);
       for(const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
@@ -97,7 +100,7 @@ vec3 surface(vec3 c, float m, vec2 uv, vec3 p, vec3 n, vec3 view, float d, out f
     function gridIndex(n){ const a = new Uint32Array(n * n * 6); let k = 0; for(let j = 0; j < n; j++) for(let i = 0; i < n; i++){ const p = j * (n + 1) + i; a.set([p, p + n + 1, p + 1, p + 1, p + n + 1, p + n + 2], k); k += 6; } return a; }
     let gIdx = null, gIdxBuf = null;
     function upload(m){
-      const t = { x: m.x, z: m.z, lod: m.lod, names: m.names, labels: m.labels, segs: new Float32Array(m.segs), n: m.mesh.byteLength / 24 };
+      const t = { signs: m.signs, x: m.x, z: m.z, lod: m.lod, names: m.names, labels: m.labels, segs: new Float32Array(m.segs), n: m.mesh.byteLength / 24 };
       t.vao = gl.createVertexArray(); gl.bindVertexArray(t.vao); t.buf = vbo(m.mesh);
       attr(0, 3, gl.FLOAT, false, 24, 0); attr(1, 3, gl.BYTE, true, 24, 12); attr(2, 4, gl.UNSIGNED_BYTE, false, 24, 16); attr(3, 2, gl.SHORT, false, 24, 20);
       t.inst = vbo(m.inst); t.runs = m.runs; t.tv = treeModels.map(set => set.map(o => { const vao = gl.createVertexArray(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, o.buf); attr(0, 3, gl.FLOAT, false, 40, 0); attr(1, 3, gl.FLOAT, false, 40, 12); attr(2, 3, gl.FLOAT, false, 40, 24); gl.enableVertexAttribArray(4); gl.enableVertexAttribArray(5); gl.vertexAttribDivisor(4, 1); gl.vertexAttribDivisor(5, 1); return vao; }));
@@ -117,12 +120,13 @@ vec3 surface(vec3 c, float m, vec2 uv, vec3 p, vec3 n, vec3 view, float d, out f
     function stream(){
       const cx = Math.floor(P.x / T), cz = Math.floor(P.z / T), want = [];
       for(let a = -radius; a <= radius; a++) for(let b = -radius; b <= radius; b++){ if(a * a + b * b > radius * radius + 1) continue; want.push([cx + a, cz + b, Math.max(Math.abs(a), Math.abs(b)) <= 1 ? 0 : 1, a * a + b * b]); }
+      for(const q of want) q[3] -= (Math.sin(P.yaw) * (q[0] - cx) - Math.cos(P.yaw) * (q[1] - cz)) * 1.2;   // what you face loads first
       want.sort((p, q) => p[3] - q[3]);
       for(const [x, z, lod] of want){ const k = x + ',' + z, t = tiles.get(k); if((t && t.lod <= lod) || pending.has(k)) continue; if(pending.size >= workers.length * 2) break; pending.set(k, 1); workers[(x * 7 + z * 13 >>> 0) % workers.length].postMessage({ x, z, lod }); }
       for(const [k, t] of tiles) if(Math.abs(t.x - cx) > radius + 1 || Math.abs(t.z - cz) > radius + 1){ drop(t); tiles.delete(k); }
     }
     function onTile(e){
-      const m = e.data, k = m.x + ',' + m.z; pending.delete(k);
+      const m = e.data, k = m.x + ',' + m.z; if(m.plan) return onPlan(m); pending.delete(k);
       if(m.error){ console.warn('[vic] tile', k, m.error); return; }
       if(!running){ m.tex.close(); return; }
       const old = tiles.get(k); if(old) drop(old); tiles.set(k, upload(m));
@@ -165,6 +169,7 @@ vec3 surface(vec3 c, float m, vec2 uv, vec3 p, vec3 n, vec3 view, float d, out f
       const n = Math.max(1, Math.ceil(Math.hypot(mx, mz) / .3));
       if(P.fly){ P.x += mx; P.z += mz; }
       else for(let i = 0; i < n; i++){ P.x += mx / n; P.z += mz / n; if(collide(P, P.car ? 1.15 : .35) && P.car) P.speed *= .9; }
+      if(!P.fly && !tiles.has(Math.floor(P.x / T) + ',' + Math.floor(P.z / T))){ P.x = prev.x; P.z = prev.z; }
       /* the sea stops you; the state border turns you around */
       if(!P.fly && !W.isLand(P.x, P.z) && W.isLand(prev.x, prev.z)){ P.x = prev.x; P.z = prev.z; P.speed = 0; }
       const hit = barrier(prev, P, P.yaw);
@@ -188,6 +193,22 @@ vec3 surface(vec3 c, float m, vec2 uv, vec3 p, vec3 n, vec3 view, float d, out f
       return o;
     }
     let carMesh = null;
+    /* business names: the 64 nearest are painted into one atlas, refreshed as you move */
+    function drawSigns(rel, mvp){
+      if(!signs.at || Math.hypot(P.x - signs.at[0], P.z - signs.at[1]) > 20 || signs.n !== tiles.size){
+        signs.at = [P.x, P.z]; signs.n = tiles.size; const all = [];
+        for(const t of tiles.values()) for(const q of t.signs){ const d = Math.hypot(q[0] - P.x, q[2] - P.z); if(d < 160) all.push([d, q]); }
+        signs.list = all.sort((a, b) => a[0] - b[0]).slice(0, 64).map(a => a[1]);
+        const g = signs.cv.getContext('2d'); g.clearRect(0, 0, 1024, 1024); g.textAlign = 'center'; g.textBaseline = 'middle';
+        signs.list.forEach((q, i) => { const x = (i % 2) * 512, y = (i >> 1) * 32; g.fillStyle = ['#1d2b4a', '#f4f1e8', '#7d1f1c', '#154a37', '#222428'][q[6].length % 5]; g.fillRect(x + 2, y + 1, 508, 30); g.fillStyle = q[6].length % 5 === 1 ? '#1b1b1b' : '#fff'; g.font = '700 23px system-ui'; g.fillText(q[6], x + 256, y + 17, 490); });
+        gl.bindTexture(gl.TEXTURE_2D, signs.tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, signs.cv); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      }
+      if(!signs.list.length) return;
+      const data = new Float32Array(signs.list.length * 30);
+      signs.list.forEach(([x, y, z, nx, nz, w], i) => { const rx = nz * w / 2, rz = -nx * w / 2, u = (i % 2) * .5, v = (i >> 1) / 32, c = [[x - rx, y - .28, z - rz, u, v + 1 / 32], [x + rx, y - .28, z + rz, u + .5, v + 1 / 32], [x + rx, y + .28, z + rz, u + .5, v], [x - rx, y + .28, z - rz, u, v]];
+        [0, 1, 2, 0, 2, 3].forEach((k, j) => { const p = c[k]; data.set([...rel(p[0], p[1], p[2]), p[3], p[4]], i * 30 + j * 5); }); });
+      gl.useProgram(sprog); gl.uniformMatrix4fv(sprog.u.mvp, false, mvp); gl.bindTexture(gl.TEXTURE_2D, signs.tex); gl.bindVertexArray(signs.vao); gl.bindBuffer(gl.ARRAY_BUFFER, signs.buf); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW); gl.drawArrays(gl.TRIANGLES, 0, signs.list.length * 6);
+    }
     function boxes(list){ const a = []; for(const [x0, y0, z0, x1, y1, z1, c] of list){ const v = [[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]]; for(const [i, j, k, l, n] of [[0,1,2,3,[0,0,-1]],[5,4,7,6,[0,0,1]],[4,0,3,7,[-1,0,0]],[1,5,6,2,[1,0,0]],[3,2,6,7,[0,1,0]]]) for(const q of [i, j, k, i, k, l]) a.push({ p: v[q], n, c }); } return a; }
     function dynamic(verts, m){   // verts in local space -> camera relative, drawn with the building shader
       const b = new ArrayBuffer(verts.length * 24), f = new Float32Array(b), n = new Int8Array(b), u = new Uint8Array(b);
@@ -258,6 +279,7 @@ vec3 surface(vec3 c, float m, vec2 uv, vec3 p, vec3 n, vec3 view, float d, out f
         const L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(L / 6)); for(let j = 0; j < n; j++){ const x = ax + (bx - ax) * j / n, z = az + (bz - az) * j / n; if(Math.hypot(x - P.x, z - P.z) > 500 || Math.hypot(x - camX, z - camZ) < 2.5) continue; const y = W.height(x, z); posts.push([x - .25, y, z - .25, x + .25, y + 3.2, z + .25, j % 2 ? [230, 60, 40] : [245, 240, 230]]); } }
       if(posts.length){ gl.uniform3fv(prog.u.off, [0, 0, 0]); dynamic(boxes(posts.slice(0, 600)), (p, n) => [rel(p[0], p[1], p[2]), n]); }
       gl.useProgram(iprog); gl.uniformMatrix4fv(iprog.u.mvp, false, mvp); shade(iprog); trees(rel, P.fly ? 120 : coarse ? 90 : 160, P.fly ? 2500 : coarse ? 700 : 1300, false);
+      drawSigns(rel, mvp);
       if(P.car) drawCar(rel, mvp);
       gl.bindVertexArray(null);
     }
@@ -278,11 +300,22 @@ vec3 surface(vec3 c, float m, vec2 uv, vec3 p, vec3 n, vec3 view, float d, out f
       if(now - savedT > 3000){ savedT = now; save(); }
     }
     const save = () => { try{ localStorage.setItem('rwPosVic', JSON.stringify({ x: Math.round(P.x), z: Math.round(P.z), yaw: +P.yaw.toFixed(2) })); }catch(e){} };
+    /* stand exactly on the chosen spot (stepping out of a building if needed), looking at the nearest street */
+    function standAt(x, z){ P.exact = true; P.snap = true; P.x = x; P.z = z; P.speed = 0; P.vy = 0; }
     /* put the player on the nearest street, looking along it (spawn, map travel) */
     function snap(){
       const t = tiles.get(Math.floor(P.x / T) + ',' + Math.floor(P.z / T)); if(!t) return;
       P.snap = false; const x = P.x - t.x * T, z = P.z - t.z * T, s = t.segs; let best = 600, hit = null;
       for(let i = 0; i < s.length; i += 6){ const dx = s[i+2] - s[i], dz = s[i+3] - s[i+1], u = Math.max(0, Math.min(1, ((x - s[i]) * dx + (z - s[i+1]) * dz) / (dx * dx + dz * dz || 1))), px = s[i] + dx * u, pz = s[i+1] + dz * u, d = Math.hypot(x - px, z - pz); if(d < best && (dx || dz)){ best = d; hit = [px, pz, dx, dz, s[i+4]]; } }
+      if(P.exact){
+        P.exact = false; if(hit){ const [hx, hz] = hit; P.yaw = Math.atan2(t.x * T + hx - P.x, -(t.z * T + hz - P.z)); }
+        /* inside a footprint? walk to its nearest wall and step through */
+        const segs = [...new Set([].concat(...[-1, 0, 1].flatMap(a => [-1, 0, 1].map(b => t.grid.get((Math.floor(P.x / 12) + a) + ',' + (Math.floor(P.z / 12) + b)) || []))))];
+        let n = 0, near = null, nd = 1e9; for(const q of segs){ const dx = q[2] - q[0], dz = q[3] - q[1]; if((q[1] > P.z) !== (q[3] > P.z) && P.x < q[0] + (P.z - q[1]) / dz * dx) n++; const u = Math.max(0, Math.min(1, ((P.x - q[0]) * dx + (P.z - q[1]) * dz) / (dx * dx + dz * dz || 1))), px = q[0] + dx * u, pz = q[1] + dz * u, d = Math.hypot(P.x - px, P.z - pz); if(d < nd){ nd = d; near = [px, pz]; } }
+        if(n % 2 && hit){ const [hx, hz, dx, dz] = hit, l = Math.hypot(dx, dz); P.x = t.x * T + hx; P.z = t.z * T + hz; P.yaw = Math.atan2(dx / l, -dz / l); }     // clicked on a building: stand on the street beside it
+        else if(n % 2 && near && nd > .01){ P.x = near[0] + (near[0] - P.x) / nd * .8; P.z = near[1] + (near[1] - P.z) / nd * .8; }
+        P.y = W.height(P.x, P.z) + (P.fly ? 60 : 0); return;
+      }
       if(!hit) return;
       const [px, pz, dx, dz, w] = hit, l = Math.hypot(dx, dz), off = P.fly ? 0 : Math.max(0, w / 2 - 1.8);
       P.x = t.x * T + px - dz / l * off; P.z = t.z * T + pz + dx / l * off; P.yaw = Math.atan2(dx, -dz); P.y = W.height(P.x, P.z) + (P.fly ? 60 : 0);
@@ -290,8 +323,13 @@ vec3 surface(vec3 c, float m, vec2 uv, vec3 p, vec3 n, vec3 view, float d, out f
     function goTo(x, z){ P.snap = true; P.x = x; P.z = z; P.speed = 0; P.vy = 0; P.y = W.height(x, z) + (P.fly ? 60 : 0); }
 
     const view = { x: 0, z: 0, s: 0 };
+    /* street-level plan tiles for the map, fetched on demand by the first worker */
+    const plans = new Map(); let hover = null;
+    function needPlan(x, z){ const k = x + ',' + z; if(!plans.has(k)){ plans.set(k, null); workers[0].postMessage({ x, z, plan: true }); } return plans.get(k); }
+    function onPlan(m){ plans.set(m.x + ',' + m.z, m.plan); if(plans.size > 80) plans.delete(plans.keys().next().value); if(mapOpen) paintMap(); }
     function paintMap(){
-      const c = $('.vmapc'), g = c.getContext('2d'), w = c.width = c.clientWidth, h = c.height = c.clientHeight, s = view.s, X = x => (x - view.x) * s + w / 2, Z = z => (z - view.z) * s + h / 2;
+      const c = $('.vmapc'), g = c.getContext('2d'), k = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight, s = view.s; c.width = w * k; c.height = h * k; g.setTransform(k, 0, 0, k, 0, 0);
+      const X = x => (x - view.x) * s + w / 2, Z = z => (z - view.z) * s + h / 2;
       g.fillStyle = '#35607c'; g.fillRect(0, 0, w, h);
       const path = a => { for(let i = 0; i < a.length; i += 2) i ? g.lineTo(X(a[i]), Z(a[i+1])) : g.moveTo(X(a[0]), Z(a[1])); };
       g.fillStyle = '#d9d5c3'; for(const o of ov.outline){ g.beginPath(); path(o); g.fill(); }
@@ -300,9 +338,23 @@ vec3 surface(vec3 c, float m, vec2 uv, vec3 p, vec3 n, vec3 view, float d, out f
       g.fillStyle = '#22252b'; g.font = '600 12px system-ui'; const used = [];
       const rank = { city: 0, town: 1, suburb: 2, village: 3 };
       for(const [n, x, z, p] of ov.towns.slice().sort((a, b) => rank[a[3]] - rank[b[3]])){ if((p === 'suburb' && s < .02) || (p === 'village' && s < .008)) continue; const px = X(x), pz = Z(z); if(px < 0 || pz < 0 || px > w || pz > h || used.some(([a, b]) => Math.abs(a - px) < 80 && Math.abs(b - pz) < 16)) continue; used.push([px, pz]); g.fillRect(px - 2, pz - 2, 4, 4); g.fillText(n, px + 5, pz + 4); }
+      if(s > .25){
+        const x0 = Math.floor((view.x - w / 2 / s) / T), x1 = Math.floor((view.x + w / 2 / s) / T), z0 = Math.floor((view.z - h / 2 / s) / T), z1 = Math.floor((view.z + h / 2 / s) / T), ps = [];
+        for(let a = x0; a <= x1; a++) for(let b = z0; b <= z1; b++){ const p = needPlan(a, b); if(p) ps.push([a * T, b * T, p]); }
+        const line = (ox, oz, pts, close) => { g.beginPath(); pts.forEach(([x, z], i) => i ? g.lineTo(X(ox + x), Z(oz + z)) : g.moveTo(X(ox + x), Z(oz + z))); if(close) g.closePath(); };
+        for(const [ox, oz, p] of ps){ g.strokeStyle = '#fff'; g.lineCap = 'round'; for(const [wd, pts] of p.roads){ g.lineWidth = Math.max(1, wd * s); line(ox, oz, pts); g.stroke(); } }
+        for(const [ox, oz, p] of ps){ g.fillStyle = '#b9a892'; for(const r of p.blds){ line(ox, oz, r, true); g.fill(); } }
+        g.textAlign = 'center';
+        for(const [ox, oz, p] of ps){ g.font = '600 11px system-ui'; g.fillStyle = '#333'; const done = new Set(); for(const [, pts, n] of p.roads){ if(!n || done.has(n) || pts.length < 2) continue; done.add(n); const i = pts.length >> 1, [ax, az] = pts[i - 1], [bx, bz] = pts[i]; let an = Math.atan2(bz - az, bx - ax); if(an > 1.5708) an -= 3.1416; if(an < -1.5708) an += 3.1416; g.save(); g.translate(X(ox + (ax + bx) / 2), Z(oz + (az + bz) / 2)); g.rotate(an); g.fillText(n, 0, 4); g.restore(); }
+          if(s > 1.2){ g.font = '10px system-ui'; g.fillStyle = '#1a55a8'; for(const [x, z, n] of p.shops) g.fillText(n, X(ox + x), Z(oz + z)); }
+          if(s > 3){ g.fillStyle = '#665'; for(const [x, z, n] of p.nums) g.fillText(n, X(ox + x), Z(oz + z)); } }
+        g.textAlign = 'left';
+      }
+      g.fillStyle = '#111'; g.fillRect(8, h - 22, 100 , 3); g.font = '600 11px system-ui'; g.fillText((100 / s >= 1000 ? (100 / s / 1000).toFixed(1) + ' km' : Math.round(100 / s) + ' m') + (s > .5 ? '  ·  click to stand there' : '  ·  click to zoom in'), 8, h - 28);
+      if(hover && s > .5){ g.strokeStyle = '#1763ff'; g.lineWidth = 2; g.beginPath(); g.arc(hover[0], hover[1], 6, 0, 7); g.stroke(); }
       g.save(); g.translate(X(P.x), Z(P.z)); g.rotate(P.yaw); g.fillStyle = '#1763ff'; g.beginPath(); g.moveTo(0, -10); g.lineTo(7, 8); g.lineTo(-7, 8); g.fill(); g.restore();
     }
-    function openMap(){ if(!running) return; mapOpen = !mapOpen; $('.vmap').style.display = mapOpen ? 'flex' : 'none'; keys.clear(); if(mapOpen){ document.exitPointerLock && document.exitPointerLock(); view.x = P.x; view.z = P.z; view.s = view.s || .02; paintMap(); } }
+    function openMap(){ if(!running) return; mapOpen = !mapOpen; $('.vmap').style.display = mapOpen ? 'flex' : 'none'; keys.clear(); if(mapOpen){ document.exitPointerLock && document.exitPointerLock(); view.x = P.x; view.z = P.z; view.s = view.s || .5; paintMap(); } }
 
     /* ---------- page ---------- */
     function dom(){
@@ -321,14 +373,14 @@ vec3 surface(vec3 c, float m, vec2 uv, vec3 p, vec3 n, vec3 view, float d, out f
       screen.appendChild(root); cv = $('.vmain');
       root.addEventListener('click', e => { const a = e.target.dataset && e.target.dataset.a; if(!a) return; e.target.blur();
         if(a === 'car') car(); if(a === 'fly') fly(); if(a === 'map') openMap(); if(a === 'exit') OS.realworld.exit(); if(a === 'far'){ radius = radius >= 5 ? 1 : radius + 1; OS.toast('View distance: ' + radius + ' km'); }
-        if(a === 'zin' || a === 'zout'){ view.s *= a === 'zin' ? 2 : .5; paintMap(); } });
+        if(a === 'zin' || a === 'zout'){ view.s = Math.max(.0008, Math.min(8, view.s * (a === 'zin' ? 2 : .5))); paintMap(); } });
       const jump = $('[data-a=jump]'); jump.onpointerdown = () => keys.add('Space'); jump.onpointerup = jump.onpointerleave = () => keys.delete('Space');
       const inp = $('input'); inp.addEventListener('keydown', e => { e.stopPropagation(); if(e.key !== 'Enter') return; const q = inp.value.trim().toLowerCase(), hit = ov.towns.find(t => t[0].toLowerCase() === q) || ov.towns.find(t => t[0].toLowerCase().startsWith(q)); if(hit){ goTo(hit[1], hit[2]); inp.value = ''; openMap(); } else OS.toast('No town or suburb by that name'); });
       const mc = $('.vmapc'); let md = null;
       mc.onpointerdown = e => { md = { x: e.clientX, y: e.clientY, vx: view.x, vz: view.z, moved: false }; mc.setPointerCapture(e.pointerId); };
-      mc.onpointermove = e => { if(!md) return; const dx = e.clientX - md.x, dy = e.clientY - md.y; if(Math.hypot(dx, dy) > 6) md.moved = true; if(md.moved){ view.x = md.vx - dx / view.s; view.z = md.vz - dy / view.s; paintMap(); } };
-      mc.onpointerup = e => { if(md && !md.moved){ const r = mc.getBoundingClientRect(), x = view.x + (e.clientX - r.left - r.width / 2) / view.s, z = view.z + (e.clientY - r.top - r.height / 2) / view.s; if(W.isLand(x, z) && !barrierCrossed(x, z)){ goTo(x, z); openMap(); } else OS.toast('That is outside Victoria'); } md = null; };
-      mc.addEventListener('wheel', e => { e.preventDefault(); view.s = Math.max(.0008, Math.min(1, view.s * (e.deltaY < 0 ? 1.25 : .8))); paintMap(); }, { passive: false });
+      mc.onpointermove = e => { if(!md){ const r = mc.getBoundingClientRect(); hover = [e.clientX - r.left, e.clientY - r.top]; if(view.s > .5) paintMap(); return; } const dx = e.clientX - md.x, dy = e.clientY - md.y; if(Math.hypot(dx, dy) > 6) md.moved = true; if(md.moved){ view.x = md.vx - dx / view.s; view.z = md.vz - dy / view.s; paintMap(); } };
+      mc.onpointerup = e => { if(md && !md.moved){ const r = mc.getBoundingClientRect(), x = view.x + (e.clientX - r.left - r.width / 2) / view.s, z = view.z + (e.clientY - r.top - r.height / 2) / view.s; if(!W.isLand(x, z) || barrierCrossed(x, z)) OS.toast('That is outside Victoria'); else if(view.s < .5){ view.x = x; view.z = z; view.s = Math.min(1.5, view.s * 5); paintMap(); } else { standAt(x, z); openMap(); } } md = null; };
+      mc.addEventListener('wheel', e => { e.preventDefault(); const r = mc.getBoundingClientRect(), mx = e.clientX - r.left - r.width / 2, my = e.clientY - r.top - r.height / 2, px = view.x + mx / view.s, pz = view.z + my / view.s; view.s = Math.max(.0008, Math.min(8, view.s * (e.deltaY < 0 ? 1.3 : 1 / 1.3))); view.x = px - mx / view.s; view.z = pz - my / view.s; paintMap(); }, { passive: false });
       /* look: pointer lock with a mouse, drag on touch; left stick to move */
       let look = null, sk = null; const st2 = $('.vstick');
       const turn = (dx, dy, k) => { P.yaw += dx * k; P.pitch = Math.max(-1.4, Math.min(1.4, P.pitch - dy * k)); };
@@ -369,7 +421,7 @@ vec3 surface(vec3 c, float m, vec2 uv, vec3 p, vec3 n, vec3 view, float d, out f
     function exit(){ if(!running) return; save(); running = false; cancelAnimationFrame(raf); keys.clear(); if(mapOpen){ mapOpen = false; $('.vmap').style.display = 'none'; } document.exitPointerLock && document.exitPointerLock(); root.style.display = 'none'; screen.classList.remove('rw-on'); for(const t of tiles.values()) drop(t); tiles.clear(); }
     return { enter, exit, active: () => running, inPhone: () => false, phone: () => {}, hold: on => { held = !!on; keys.clear(); }, openMap, unstuck: () => { if(running) goTo(SPAWN[0], SPAWN[1]); },
       travelTo: (x, z) => { if(!running) return false; goTo(x, z); return true; }, at: () => false, vehicles: null, drive: () => false, driveState: () => null, driveSet: () => false, quality: () => radius, cycleQuality: () => radius, state: () => ({ x: P.x, y: P.y, z: P.z, yaw: P.yaw, car: P.car, fly: P.fly, tiles: tiles.size, pending: pending.size }),
-      debug: { P, goTo, keys, car, fly, openMap } };
+      debug: { P, step, standAt, view, goTo, keys, car, fly, openMap } };
   }
   window.VicWorld = { create };
 })();
