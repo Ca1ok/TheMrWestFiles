@@ -19,7 +19,7 @@
     const SUN = 'const vec3 L=vec3(.452,.713,.536);';
     const COMMON = SUN + `uniform float fog; uniform sampler2DShadow sm; uniform mat4 smat;
 const vec3 SKY=vec3(.72,.81,.90);
-vec3 haze(vec3 c,float d){ return mix(c,SKY,clamp((d-fog*.35)/(fog*.65),0.,1.)); }
+vec3 haze(vec3 c,float d){ return mix(c,SKY,clamp(d/170000.,0.,.85)); }
 float shadow(vec3 w, vec3 n){ vec4 q=smat*vec4(w+n*.18,1.); vec3 s=q.xyz*.5+.5; if(s.x<=0.||s.x>=1.||s.y<=0.||s.y>=1.||s.z>=1.) return 1.; float a=0., t=1./2048.; for(int i=0;i<4;i++) a+=texture(sm,vec3(s.xy+vec2(float(i&1)-.5,float(i>>1)-.5)*t*1.6, s.z-.0006)); float edge=clamp((max(abs(s.x-.5),abs(s.y-.5))-.4)*10.,0.,1.); return mix(a*.25,1.,edge); }
 vec3 light(vec3 c, vec3 n, vec3 w){ float d=max(dot(n,L),0.); float sh=d>0.?shadow(w,n):0.; vec3 amb=mix(vec3(.46,.43,.40),vec3(.56,.62,.72),n.y*.5+.5); return c*(amb+vec3(.72,.66,.54)*d*sh); }
 float hh(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
@@ -81,8 +81,9 @@ vec3 surface(vec3 c, float m, vec2 uv, vec3 p, vec3 n, vec3 view, float d, out f
         'in vec3 col; in vec2 uv; in float mat; in vec3 w; in vec3 lp; in vec3 nn; out vec4 o;' + COMMON + SURFACE + '\nvoid main(){ float d=length(w); vec3 v=w/d, n=normalize(nn); if(dot(n,v)>0.) n=-n; float gloss_; vec3 c=surface(col,mat,uv,lp,n,v,length(w.xz),gloss_); c=light(c,n,w); c+=vec3(1.,.93,.75)*pow(max(dot(reflect(v,n),L),0.),60.)*gloss_; o=vec4(haze(c,length(w.xz)),1); }');
       gprog = program('layout(location=0) in vec3 p; layout(location=1) in vec2 t; uniform mat4 mvp; uniform vec3 off; out vec2 uv; out vec3 w; out vec3 lp;\nvoid main(){ w=p+off; lp=p; gl_Position=mvp*vec4(w,1); uv=t; }',
         'in vec2 uv; in vec3 w; in vec3 lp; uniform sampler2D tex; out vec4 o;' + COMMON + '\nvoid main(){ float d=length(w.xz); vec3 c=texture(tex,uv).rgb; float near=clamp(1.-d/70.,0.,1.), mid=clamp(1.-d/350.,0.,1.); float green=step(c.b,c.g)*step(c.r,c.g*1.04); c*=1.+(noise(lp.xz*.35)-.5)*.22*mid+(noise(lp.xz*7.)-.5)*(.16+.26*green)*near+(noise(lp.xz*1.7)-.5)*.14*near; float water=step(c.r*1.35,c.b); vec3 v=normalize(w); if(water>0.){ vec3 n=normalize(vec3((noise(lp.xz*.5)-.5)*.12,1.,(noise(lp.zx*.55+7.)-.5)*.12)); vec3 r=reflect(v,n); c=mix(c, vec3(.66,.78,.92), .18+.6*pow(1.-abs(v.y),4.)); c+=vec3(1.,.9,.7)*pow(max(dot(r,L),0.),120.)*.8; } o=vec4(haze(light(c,vec3(0,1,0),w),d),1); }');
-      farProg = program('layout(location=0) in vec3 p; layout(location=1) in vec3 c; uniform mat4 mvp; uniform vec3 off; out vec3 col; out float d;\nvoid main(){ vec3 w=p+off; gl_Position=mvp*vec4(w,1); col=c; d=length(w.xz); }',
-        'in vec3 col; in float d; out vec4 o; void main(){ o=vec4(mix(col,vec3(.72,.81,.90),clamp(d/30000.,0.,1.)),1); }');
+      farProg = program('layout(location=0) in vec3 p; layout(location=1) in vec3 c; uniform mat4 mvp; uniform vec3 off; uniform vec4 map; out vec3 col; out vec2 uv; out float d;\nvoid main(){ vec3 w=p+off; gl_Position=mvp*vec4(w,1); col=c; uv=(p.xz+map.xy)*map.zw; d=length(w.xz); }',
+        'in vec3 col; in vec2 uv; in float d; uniform sampler2D tex; out vec4 o; float hh(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); } void main(){ vec3 c=col.z>.5 ? vec3(.66,.69,.74)*col.x : mix(texture(tex,uv).rgb*col.x, vec3(.25,.45,.58), clamp(col.y,0.,1.)); vec2 q=uv*vec2(20375.,14225.); float k=clamp(1.5-max(fwidth(q.x),fwidth(q.y)),0.,1.); if(col.z<.5 && col.y<.5 && c.b<c.g) c*=1.+(hh(floor(q))-.5)*.34*k; o=vec4(mix(c,vec3(.72,.81,.90),clamp(d/170000.,0.,.85)),1); }');
+      farProg.u.map = gl.getUniformLocation(farProg, 'map');
       skyProg = program('out vec2 q; void main(){ q=vec2((gl_VertexID<<1)&2, gl_VertexID&2)*2.-1.; gl_Position=vec4(q,1,1); }',
         'in vec2 q; uniform vec3 fwd, right, up; out vec4 o;' + SUN + 'float hh(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); } float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hh(i),hh(i+vec2(1,0)),f.x), mix(hh(i+vec2(0,1)),hh(i+vec2(1,1)),f.x), f.y); }\nvoid main(){ vec3 d=normalize(fwd+right*q.x+up*q.y); vec3 c=mix(vec3(.72,.81,.90), vec3(.30,.52,.83), pow(clamp(d.y,0.,1.),.6)); float s=max(dot(d,L),0.); c+=vec3(1.,.92,.70)*(pow(s,900.)*1.2+pow(s,12.)*.10); if(d.y>.01){ vec2 p=d.xz/(d.y+.12)*2.2; float n=noise(p)*.55+noise(p*2.3)*.3+noise(p*5.1)*.15; c=mix(c, vec3(.97,.97,.98), smoothstep(.52,.80,n)*clamp(d.y*5.,0.,1.)*.85); } o=vec4(c,1); }');
       /* instanced trees */
@@ -141,12 +142,44 @@ vec3 surface(vec3 c, float m, vec2 uv, vec3 p, vec3 n, vec3 view, float d, out f
       if(!running){ m.tex.close(); return; }
       const old = tiles.get(k); if(old) drop(old); tiles.set(k, upload(m));
     }
+    /* everything beyond the streets, out to about 140 km: three rings of coarser and coarser ground painted with far.jpg, plus the tall buildings */
+    let farTex = null, sky = null;
+    function farImage(img){
+      const max = gl.getParameter(gl.MAX_TEXTURE_SIZE); if(img && img.width > max){ const c = document.createElement('canvas'); c.width = max; c.height = Math.round(img.height * max / img.width); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); img = c; }
+      if(!farTex) farTex = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, farTex);
+      if(img){ gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); const an = gl.getExtension('EXT_texture_filter_anisotropic'); if(an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, 8); }
+      else { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array([128, 138, 88])); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); }
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.activeTexture(gl.TEXTURE0);
+    }
+    function loadFar(){
+      const img = new Image(); img.onload = () => farImage(img); img.src = DATA + 'far.jpg';
+      VicShared.gz(DATA + 'sky.bin').then(b => { sky = new Float32Array(b); if(far) far.stale = true; }).catch(e => console.warn('[vic]', e.message));
+    }
     function farMesh(){
-      const S = 600, N = 100, cx = Math.round(P.x / 5000) * 5000, cz = Math.round(P.z / 5000) * 5000, data = new Float32Array((N + 1) * (N + 1) * 6);
-      for(let j = 0; j <= N; j++) for(let i = 0; i <= N; i++){ const x = cx + (i - N / 2) * S, z = cz + (j - N / 2) * S, h = W.height(x, z), land = W.isLand(x, z), s = .9 + .2 * W.height(x + 600, z + 600) / (h + 50 + W.height(x + 600, z + 600));
-        data.set([x - cx, land ? h - 6 : -2, z - cz, ...(land ? [.45 * s, .52 * s, .35 * s] : [.25, .45, .58])], (j * (N + 1) + i) * 6); }
+      const cx = Math.round(P.x / 4000) * 4000, cz = Math.round(P.z / 4000) * 4000, v = [], ix = [];
+      // [cell size, half width, hole half width, drop]. Each ring runs one cell under the finer one so no gap shows.
+      for(const [S, R, hole, drop] of [[200, 8000, 0, 6], [1000, 32000, 7000, 14], [4000, 144000, 28000, 40]]){
+        const N = 2 * R / S, base = v.length / 6;
+        for(let j = 0; j <= N; j++) for(let i = 0; i <= N; i++){
+          const x = cx - R + i * S, z = cz - R + j * S, h = W.height(x, z), land = W.isLand(x, z), e = Math.min(S, 1000);
+          const shade = Math.max(.7, Math.min(1.25, 1 + ((W.height(x + e, z + e) - h) / e) * 1.6));
+          v.push(x - cx, land ? h - drop : -2 - drop * .1, z - cz, shade, land ? 0 : 1, 0);
+        }
+        for(let j = 0; j < N; j++) for(let i = 0; i < N; i++){
+          if(Math.max(Math.abs(-R + (i + .5) * S), Math.abs(-R + (j + .5) * S)) < hole) continue;
+          const a = base + j * (N + 1) + i, b = a + 1, c = a + N + 1; ix.push(a, c, b, b, c, c + 1);
+        }
+      }
+      if(sky) for(let k = 0; k < sky.length; k += 5){
+        const x = sky[k] - cx, z = sky[k+1] - cz, w = sky[k+2] * .35, d = sky[k+3] * .35; if(Math.abs(x) > 140000 || Math.abs(z) > 140000) continue;
+        const y = W.height(sky[k], sky[k+1]) - 6, top = y + sky[k+4], c = [[x - w, z - d], [x + w, z - d], [x + w, z + d], [x - w, z + d]];
+        const quad = (pts, sh) => { const a = v.length / 6; for(const p of pts) v.push(p[0], p[1], p[2], sh, 0, 1); ix.push(a, a + 1, a + 2, a, a + 2, a + 3); };
+        for(let i = 0; i < 4; i++){ const p = c[i], q = c[(i + 1) % 4]; quad([[p[0], y, p[1]], [q[0], y, q[1]], [q[0], top, q[1]], [p[0], top, p[1]]], [1, .82, .72, .9][i]); }
+        quad(c.map(p => [p[0], top, p[1]]), 1.08);
+      }
       if(far){ gl.deleteVertexArray(far.vao); gl.deleteBuffer(far.buf); gl.deleteBuffer(far.ib); }
-      far = { cx, cz, vao: gl.createVertexArray(), n: N * N * 6 }; gl.bindVertexArray(far.vao); far.buf = vbo(data); attr(0, 3, gl.FLOAT, false, 24, 0); attr(1, 3, gl.FLOAT, false, 24, 12); far.ib = vbo(gridIndex(N), gl.ELEMENT_ARRAY_BUFFER); gl.bindVertexArray(null);
+      far = { cx, cz, vao: gl.createVertexArray(), n: ix.length }; gl.bindVertexArray(far.vao); far.buf = vbo(new Float32Array(v)); attr(0, 3, gl.FLOAT, false, 24, 0); attr(1, 3, gl.FLOAT, false, 24, 12); far.ib = vbo(new Uint32Array(ix), gl.ELEMENT_ARRAY_BUFFER); gl.bindVertexArray(null);
     }
 
     /* ---------- the player ---------- */
@@ -282,8 +315,8 @@ vec3 surface(vec3 c, float m, vec2 uv, vec3 p, vec3 n, vec3 view, float d, out f
       /* sky */
       { const tn = Math.tan((P.car ? 66 : 70) * Math.PI / 360), a = w / h, cy = Math.cos(P.yaw), sy = Math.sin(P.yaw), cp = Math.cos(P.pitch), sp = Math.sin(P.pitch);
         gl.disable(gl.DEPTH_TEST); gl.useProgram(skyProg); gl.uniform3f(skyProg.u.fwd, sy * cp, sp, -cy * cp); gl.uniform3f(skyProg.u.right, cy * tn * a, 0, sy * tn * a); gl.uniform3f(skyProg.u.up, -sy * sp * tn, cp * tn, cy * sp * tn); gl.bindVertexArray(null); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.enable(gl.DEPTH_TEST); }
-      if(!far || Math.abs(P.x - far.cx) > 4000 || Math.abs(P.z - far.cz) > 4000) farMesh();
-      gl.useProgram(farProg); gl.uniformMatrix4fv(farProg.u.mvp, false, mvpFor(0, 20, 90000)); gl.uniform3fv(farProg.u.off, rel(far.cx, 0, far.cz)); gl.bindVertexArray(far.vao); gl.drawElements(gl.TRIANGLES, far.n, gl.UNSIGNED_INT, 0);
+      if(!far || far.stale || Math.abs(P.x - far.cx) > 3000 || Math.abs(P.z - far.cz) > 3000) farMesh();
+      gl.useProgram(farProg); gl.uniformMatrix4fv(farProg.u.mvp, false, mvpFor(0, 40, 220000)); gl.uniform3fv(farProg.u.off, rel(far.cx, 0, far.cz)); gl.uniform4f(farProg.u.map, far.cx - meta.grid[0], far.cz - meta.grid[1], 1 / (meta.grid[2] - meta.grid[0]), 1 / (meta.grid[3] - meta.grid[1])); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, farTex); gl.uniform1i(farProg.u.tex, 3); gl.activeTexture(gl.TEXTURE0); gl.bindVertexArray(far.vao); gl.drawElements(gl.TRIANGLES, far.n, gl.UNSIGNED_INT, 0);
       gl.clear(gl.DEPTH_BUFFER_BIT);
       const mvp = mvpFor(0, P.fly ? 2 : .15, 12000);
       gl.useProgram(gprog); gl.uniformMatrix4fv(gprog.u.mvp, false, mvp); shade(gprog); gl.uniform1i(gprog.u.tex, 0);
@@ -415,7 +448,10 @@ vec3 surface(vec3 c, float m, vec2 uv, vec3 p, vec3 n, vec3 view, float d, out f
       await add(HERE + 'shared.js');
       const [ib, eb, lb, ob, bm] = await Promise.all(['index', 'elev', 'land', 'overview'].map(n => VicShared.gz(DATA + n + '.bin')).concat(import(new URL(HERE + 'barrier.js', document.baseURI).href)));
       const json = b => JSON.parse(new TextDecoder().decode(b));
-      meta = json(ib); ov = json(ob); const elev = new Int16Array(eb), land = new Uint8Array(lb); W = VicShared.world(meta, elev, land);
+      meta = json(ib); ov = json(ob); const elev = new Int16Array(eb);
+      if(meta.elevDelta){ const [, ew, eh] = meta.elev; for(let j = 0; j < eh; j++) for(let i = 1; i < ew; i++) elev[j * ew + i] += elev[j * ew + i - 1]; }
+      const land = new Uint8Array(lb); W = VicShared.world(meta, elev, land);
+      farImage(null); loadFar();
       barrier = bm.makeBarrier(ov.border);
       barrierCrossed = (x, z) => { let n = 0; const sx = 300, sz = 560; for(const l of ov.border) for(let i = 1; i < l.length; i++){ const [ax, az] = l[i-1], [bx, bz] = l[i], d = (x - sx) * (bz - az) - (z - sz) * (bx - ax); if(!d) continue; const t = ((ax - sx) * (bz - az) - (az - sz) * (bx - ax)) / d, u = ((ax - sx) * (z - sz) - (az - sz) * (x - sx)) / d; if(t > 0 && t < 1 && u >= 0 && u < 1) n++; } return n % 2 === 1; };
       const count = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 4) - 1));

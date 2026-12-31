@@ -13,6 +13,8 @@ Static site on GitHub Pages (no build step, no npm deps at runtime). A browser "
 - Verify in a real headless browser before delivering (see §9). Don't claim tested what wasn't.
 
 ## 0V. VICTORIA beta map (2026-12-30): the admin-only BETA map is now Victoria; it replaces Westnida (0a/0b are history, that code is no longer loaded by boot.js)
+
+- Long-range view + speed (v6): after build_runtime.py ALWAYS run `python3 tools/victoria/far.py data/victoria` (writes far.jpg, sky.bin, delta-encodes elev.bin; meta.elevDelta). vic.js farMesh() draws rings to 144 km. worker.js roadDist uses a 32 m hash; never scan all road segments per point (that made tiles take 15-25 s).
 - Roads (2026-12-31): build_runtime.py derives junctions (cell `J`), court bowls (`C`) and overpasses (per-point lift on `r` rows) from the road network; class codes are cls +16 one-way / +32 reversed. The source data has no layer/bridge/signal tags, so which road is on top, deck height (6.8 m, 1.3 m thick) and signal/give-way placement are inferred by rule, not surveyed.
 - Bends are rounded at build time (not at junctions).
 - Real OSM detail: tools/victoria/osm_import.py reads the user's Overpass downloads (folder with coverage.json of query bboxes, passed as build_runtime.py's 4th argument; raw files are not committed). Inside those boxes OSM replaces pack roads and supplies bridge/layer, lanes, traffic lights, parking lots and aisles. Give-way lines are still by rule.

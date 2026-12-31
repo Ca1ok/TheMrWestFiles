@@ -393,7 +393,15 @@ async function build(tx, tz, lod){
   const bowls = (d.C || []).map(c => [c[0] / 10, c[1] / 10, c[2] * Math.PI / 180]);
   if(bowls.length && !names.length) names.push('');
   for(const [x, z] of bowls) segs.push(x, z, x + .01, z, 19, 0);
-  const roadDist = (x, z) => { let best = 1e9, bx = 0, bz = 0; for(let i = 0; i < segs.length; i += 6){ const ax = segs[i], az = segs[i+1], dx = segs[i+2] - ax, dz = segs[i+3] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))), ex = x - ax - dx * t, ez = z - az - dz * t, q = Math.hypot(ex, ez) - segs[i+4] / 2; if(q < best){ best = q; bx = ex; bz = ez; } } return [best, bx, bz]; };
+  /* road segments bucketed into 32 m squares: tiles have thousands of segments and tens of thousands of queries */
+  let bins = null, binned = 0; const none = [];
+  const near_ = (x, z) => {
+    if(!bins || binned !== segs.length){ bins = new Map(); binned = segs.length;
+      for(let i = 0; i < segs.length; i += 6){ const reach = segs[i+4] / 2 + 32, x0 = Math.floor((Math.min(segs[i], segs[i+2]) - reach) / 32), x1 = Math.floor((Math.max(segs[i], segs[i+2]) + reach) / 32), z0 = Math.floor((Math.min(segs[i+1], segs[i+3]) - reach) / 32), z1 = Math.floor((Math.max(segs[i+1], segs[i+3]) + reach) / 32);
+        for(let u = x0; u <= x1; u++) for(let v = z0; v <= z1; v++){ const k = u * 100003 + v; let l = bins.get(k); if(!l) bins.set(k, l = []); l.push(i); } } }
+    return bins.get(Math.floor(x / 32) * 100003 + Math.floor(z / 32)) || none;
+  };
+  const roadDist = (x, z) => { let best = 1e9, bx = 0, bz = 0; for(const i of near_(x, z)){ const ax = segs[i], az = segs[i+1], dx = segs[i+2] - ax, dz = segs[i+3] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))), ex = x - ax - dx * t, ez = z - az - dz * t, q = Math.hypot(ex, ez) - segs[i+4] / 2; if(q < best){ best = q; bx = ex; bz = ez; } } return [best, bx, bz]; };
   /* junctions, then roads (which leave footpaths out wherever asphalt already is), then bowls */
   const juncs = (d.J || []).map(([jx, jz, lf, signal, a]) => { const arms = []; for(let i = 0; i < a.length; i += 3) arms.push({ ang: a[i] * Math.PI / 180, cls: a[i+1], arrive: a[i+2] & 1, oneway: (a[i+2] >> 1) & 1, lanes: a[i+2] >> 2 }); return { x: jx / 10, z: jz / 10, lift: lf / 10, signal, arms }; });
   for(const J of juncs){
@@ -401,11 +409,11 @@ async function build(tx, tz, lod){
     J.rad = Math.max(...J.arms.map(a => J.reach({ ...a, hw: widthOf(a.cls, a.oneway, a.lanes) / 2 })));
   }
   const clear = (x, z) => roadDist(x, z)[0] > .3 && !juncs.some(J => Math.hypot(x - J.x, z - J.z) < J.rad + 1);
-  const pierClear = (x, z, cls) => { for(let i = 0; i < segs.length; i += 6){ if(segs[i+4] === cls) continue; const ax = segs[i], az = segs[i+1], dx = segs[i+2] - ax, dz = segs[i+3] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); if(Math.hypot(x - ax - dx * t, z - az - dz * t) < segs[i+4] / 2 + 1) return false; } return true; };
+  const pierClear = (x, z, cls) => { for(const i of near_(x, z)){ if(segs[i+4] === cls) continue; const ax = segs[i], az = segs[i+1], dx = segs[i+2] - ax, dz = segs[i+3] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); if(Math.hypot(x - ax - dx * t, z - az - dz * t) < segs[i+4] / 2 + 1) return false; } return true; };
   const onDeck = (x, z, y) => { for(let i = 0; i < decks.length; i += 7){ const dx = decks[i+3] - decks[i], dz = decks[i+4] - decks[i+1], t = Math.max(0, Math.min(1, ((x - decks[i]) * dx + (z - decks[i+1]) * dz) / (dx * dx + dz * dz || 1))); if(Math.hypot(x - decks[i] - dx * t, z - decks[i+1] - dz * t) < decks[i+6] / 2 - .2 && Math.abs(decks[i+2] + (decks[i+5] - decks[i+2]) * t - y) < 1.4) return true; } return false; };
   for(const r of roads) road(M, r.P, r.L, r.cls, r.oneway, ox, oz, (x, z, c) => c === undefined ? clear(x, z) : pierClear(x, z, widthOf(c, r.oneway, r.nl)), onDeck, r.nl);
   parkingLots(M, (d.K || []).map(unrel), (d.Q || []).map(q => unrel(q[0])), ox, oz, (x, z) => roadDist(x, z)[0] > .3);
-  furniture(M, d.P || [], (d.F || []).map(f => [f[0], unrel(f[1])]), ox, oz, (x, z) => roadDist(x, z)[0] > .2);
+  if(near) furniture(M, d.P || [], (d.F || []).map(f => [f[0], unrel(f[1])]), ox, oz, (x, z) => roadDist(x, z)[0] > .2);
   for(const J of juncs) junction(M, J, ox, oz, (x, z) => roadDist(x, z)[0] > .4);
   for(const [x, z, ang] of bowls) bowl(M, x, z, ang, ox, oz);
   /* footprints */
