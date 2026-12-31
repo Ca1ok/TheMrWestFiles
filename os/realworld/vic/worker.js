@@ -195,31 +195,60 @@ function densifyRoad(pts, lift){
 }
 /* a one-way row is a single carriageway, so it is narrower than a two-way road of the same class */
 const ONEWAY_W = [14,7,11,6,9,5.5,8,5.5,7,5,6,6,5], widthOf = (cls, oneway) => oneway ? ONEWAY_W[cls] : WIDTH[cls];
-function road(M, P, L, cls, oneway, ox, oz, clear){
+const DECK = 1.3, CONC = [178,176,170], KERB = [168,167,160], PATH = [184,180,172], GRASS = [104,128,70];
+function road(M, P, L, cls, oneway, ox, oz, clear, onDeck){
   const w = widthOf(cls, oneway), lift = .05 + (12 - cls) * .004;
   const N = P.map((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; return [-dz / l, dx / l]; });
   const at = (i, off, up) => { const x = P[i][0] + N[i][0] * off, z = P[i][1] + N[i][1] * off; return [x, W.height(ox + x, oz + z) + L[i] + up, z]; };
   const band = (i, a, b, up, col, mat) => quad(M, at(i, a, up), at(i, b, up), at(i + 1, b, up), at(i + 1, a, up), col, mat);
+  const wall = (i, o, lo, hi, col) => quad(M, at(i, o, lo), at(i + 1, o, lo), at(i + 1, o, hi), at(i, o, hi), col, 16);
   const asphalt = cls === 10 ? [104,98,92] : [66,68,72], white = [222,222,216];
   let run = 0;
   for(let i = 0; i < P.length - 1; i++){
     const l = Math.hypot(P[i+1][0] - P[i][0], P[i+1][1] - P[i][1]), mx = (P[i][0] + P[i+1][0]) / 2, mz = (P[i][1] + P[i+1][1]) / 2, high = Math.max(L[i], L[i+1]);
+    const free = (s, o) => clear(mx + N[i][0] * s * o, mz + N[i][1] * s * o);
     band(i, -w/2, w/2, lift, asphalt, 11);
-    if(cls >= 4 && cls !== 10) for(const s of [-1, 1]){
-      const a = s < 0 ? -w/2 - 2.2 : w/2 + .2, c = (a + a + 2) / 2, qx = mx + N[i][0] * c, qz = mz + N[i][1] * c;
-      if(high < .5 && !clear(qx, qz)) continue;                  // no footpath across another road or through a junction
-      band(i, a, a + 2, .13, [176,174,168], 16); band(i, s < 0 ? -w/2 - .2 : w/2, s < 0 ? -w/2 : w/2 + .2, .14, [150,150,146], 16);
+    /* kerbs: gutter, raised kerb, then nature strip and footpath in streets, or a paved verge on main roads */
+    if(high < .5 && cls >= 4 && cls !== 10) for(const s of [-1, 1]){
+      if(!free(s, w/2 + .9)) continue;
+      const e = s * w / 2;
+      band(i, e - s * .35, e, lift + .008, [150,149,144], 16);
+      wall(i, e, lift, .2, KERB); band(i, e, e + s * .18, .2, KERB, 16);
+      const street = cls >= 8;
+      if(street){
+        if(free(s, w/2 + 1.6)) band(i, e + s * .18, e + s * 1.7, .17, GRASS, 16);
+        if(free(s, w/2 + 2.5)){ band(i, e + s * 1.7, e + s * 3.2, .18, PATH, 16); wall(i, e + s * 3.2, -.05, .18, KERB); }
+      } else if(free(s, w/2 + 2)){ band(i, e + s * .18, e + s * 2.8, .19, PATH, 16); wall(i, e + s * 2.8, -.05, .19, KERB); }
     }
-    const dash = Math.floor(run / 9) % 2 === 0, line = (o, hw) => band(i, o - hw, o + hw, lift + .012, white);
-    if(oneway){ const lanes = Math.max(1, Math.round(w / 3.6)); for(let k = 1; k < lanes; k++) if(Math.floor(run / 6) % 2 === 0) line(-w/2 + w * k / lanes, .06); if(cls <= 3){ line(-w/2 + .4, .08); line(w/2 - .4, .08); } }
-    else if(cls <= 6){ line(-.12, .05); line(.12, .05); if(w >= 13){ if(dash){ line(-w/4, .06); line(w/4, .06); } } line(-w/2 + .4, .06); line(w/2 - .4, .06); }
+    /* freeways and highways: sealed shoulder and a guard rail */
+    if(high < .5 && cls <= 3) for(const s of [-1, 1]){
+      const o = s * (w/2 + .9); band(i, s * w/2, o, lift, [88,88,90], 11);
+      if((cls === 0 || cls === 2) && free(s, w/2 + 1.1)){ quad(M, at(i, o, .45), at(i + 1, o, .45), at(i + 1, o, .8), at(i, o, .8), [168,172,176], 6); box(M, P[i][0] + N[i][0] * o, at(i, o, 0)[1], P[i][1] + N[i][1] * o, -N[i][1], N[i][0], .06, .06, 0, .8, [120,122,126], 16); }
+    }
+    const dash = Math.floor(run / 9) % 2 === 0, line = (o, hw) => band(i, o - hw, o + hw, lift + .014, white);
+    if(oneway){ const lanes = Math.max(1, Math.round(w / 3.5)); for(let k = 1; k < lanes; k++) if(Math.floor(run / 6) % 2 === 0) line(-w/2 + w * k / lanes, .06); if(cls <= 3){ line(-w/2 + .4, .09); line(w/2 - .4, .09); } }
+    else if(cls <= 6){ line(-.14, .05); line(.14, .05); if(w >= 13){ if(dash){ line(-w/4, .06); line(w/4, .06); } } line(-w/2 + .5, .06); line(w/2 - .5, .06); }
     else if(cls <= 9){ line(0, .06); }
-    else if(cls === 11 || cls === 10){ if(dash && cls === 11 && w > 7) line(0, .045); }
-    /* bridge deck: sides, parapets and piers */
-    if(high > .5){
-      for(const s of [-1, 1]){ const o = s * (w/2 + .5); quad(M, at(i, o, -.9), at(i + 1, o, -.9), at(i + 1, o, 1.0), at(i, o, 1.0), [178,176,170], 16); band(i, s < 0 ? o : w/2, s < 0 ? -w/2 : o, lift, [160,158,152], 16); }
-      band(i, -w/2 - .5, w/2 + .5, -.9, [130,128,124], 16);
-      if(high > 3.5 && Math.floor(run / 28) !== Math.floor((run + l) / 28) && clear(P[i][0], P[i][1], cls)){ const g = W.height(ox + P[i][0], oz + P[i][1]); box(M, P[i][0], g, P[i][1], N[i][1], -N[i][0], w * .28, .55, 0, L[i] - .85, [168,166,160], 16); }
+    else if(cls === 11 && w > 7){ if(dash) line(0, .045); }
+    /* raised road: a solid deck with depth on bridges, an earth-retaining wall on the low end of the ramps */
+    if(high > .25){
+            for(const s of [-1, 1]){
+        const e = s * w / 2, o = s * (w/2 + .55), y = at(i, e, lift)[1];
+        if(onDeck(mx + N[i][0] * (e + s * .3), mz + N[i][1] * (e + s * .3), y)) continue;   // two decks merging: no wall between them
+        band(i, e, s * (w/2 + .2), lift, [160,158,152], 16);
+        wall(i, s * (w/2 + .2), lift, 1.05, CONC); band(i, s * (w/2 + .2), o, 1.05, [196,194,188], 16);
+        wall(i, o, high < 3 ? -L[i] - .2 : -DECK, 1.05, CONC);
+        if(high >= 3){ wall(i, s * (w/2 + .62), -.42, -.2, [120,118,114]); }
+      }
+      if(high >= 3){
+        band(i, -w/2 - .55, w/2 + .55, -DECK, [112,110,106], 16);
+        for(const o of [-w * .3, 0, w * .3]){ wall(i, o - .3, -DECK - .35, -DECK, [126,124,118]); wall(i, o + .3, -DECK - .35, -DECK, [126,124,118]); band(i, o - .3, o + .3, -DECK - .35, [104,102,98], 16); }
+        if(Math.floor(run / 30) !== Math.floor((run + l) / 30) && L[i] > 4 && clear(P[i][0], P[i][1], cls)){
+          const g = W.height(ox + P[i][0], oz + P[i][1]), top = L[i] - DECK - .35;
+          box(M, P[i][0], g, P[i][1], N[i][1], -N[i][0], .7, .7, 0, top - .6, [170,168,162], 16);
+          box(M, P[i][0], g, P[i][1], N[i][1], -N[i][0], w * .42, .9, top - .6, top, [176,174,168], 16);
+        }
+      }
     }
     run += l;
   }
@@ -244,10 +273,11 @@ function junction(M, J, ox, oz, free){
       const p = curve[k], q = curve[k + 1], out = (v, d) => { const ex = v[0] - x, ez = v[1] - z, l = Math.hypot(ex, ez) || 1; return [v[0] + ex / l * d, v[1] + ez / l * d]; };
       if(!free(...out([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], 1.2))) continue;       // another carriageway runs there
       const P = (v, d, h) => y(...out(v, d), h);
-      quad(M, P(p, 0, .15), P(q, 0, .15), P(q, .2, .15), P(p, .2, .15), [150,150,146], 16); quad(M, P(p, .2, .135), P(q, .2, .135), P(q, 2.2, .135), P(p, 2.2, .135), [176,174,168], 16);
+      quad(M, P(p, 0, .1), P(q, 0, .1), P(q, 0, .2), P(p, 0, .2), KERB, 16); quad(M, P(p, 0, .2), P(q, 0, .2), P(q, .2, .2), P(p, .2, .2), KERB, 16); quad(M, P(p, .2, .19), P(q, .2, .19), P(q, 2.6, .19), P(p, 2.6, .19), PATH, 16); quad(M, P(p, 2.6, -.05), P(q, 2.6, -.05), P(q, 2.6, .19), P(p, 2.6, .19), KERB, 16);
     }
   }
   for(let i = 0; i < ring.length; i++) tri(M, y(x, z, up), y(...ring[i], up), y(...ring[(i + 1) % ring.length], up), [66,68,72], 11);
+  if(lift > .5) for(let i = 0; i < ring.length; i++){ const p = ring[i], q = ring[(i + 1) % ring.length], d = lift < 3 ? -lift - .2 : -DECK; quad(M, y(...p, d), y(...q, d), y(...q, up), y(...p, up), CONC, 16); }
   if(A.length < 3) return;
   const best = A.map(a => a.cls).sort((p, q) => p - q)[1], white = [226,226,220];
   for(const a of A){
@@ -258,6 +288,14 @@ function junction(M, J, ox, oz, free){
     const stem = !A.some(b => b !== a && Math.cos(a.ang - b.ang) < -.85);
     if(signal){
       bar(a.r + 3.6, a.r + 4.0, from, to);
+      const lanes = Math.floor((to - from) / 2.9), lw = (to - from) / Math.max(1, lanes);
+      for(let k = 0; k < lanes && lanes > 1; k++){
+        /* lane arrows: the centre lane turns right; kerb lane goes straight (or left when there are 3+ lanes or no road ahead) */
+        const o = from + lw * (k + .5), turn = k === 0 ? -1 : k === lanes - 1 && (lanes > 2 || stem) ? 1 : stem ? 1 : 0, P = (d, q) => y(x + a.dx * d - a.dz * q, z + a.dz * d + a.dx * q, up + .014), d = a.r + 8;
+        bar(d + .9, d + 3.6, o - .09, o + .09);
+        if(turn){ bar(d + .9, d + 1.1, Math.min(o, o + turn * .6), Math.max(o, o + turn * .6)); tri(M, P(d + .55, o + turn * .6), P(d + 1.45, o + turn * .6), P(d + 1, o + turn * 1.15), white, 0); }
+        else tri(M, P(d + .9, o - .35), P(d + .9, o + .35), P(d, o), white, 0);
+      }
       for(const d of [a.r + .4, a.r + 2.8]) bar(d, d + .14, -a.hw + .2, a.hw - .2);        // pedestrian crossing lines
       const px = x + a.dx * (a.r + 3.8) - a.dz * (a.hw + .9), pz = z + a.dz * (a.r + 3.8) + a.dx * (a.hw + .9), gy = W.height(ox + px, oz + pz) + lift;
       box(M, px, gy, pz, a.dx, a.dz, .07, .07, 0, 4.2, [70,74,78], 16); box(M, px, gy, pz, a.dx, a.dz, .16, .18, 3.2, 4.3, [30,32,34], 16);
@@ -274,7 +312,7 @@ function bowl(M, x, z, ang, ox, oz){
   for(let i = 0; i < 24; i++){
     const a = i / 24 * 6.2832, b = (i + 1) / 24 * 6.2832; tri(M, y(0, 0, .115), y(R, a, .115), y(R, b, .115), [66,68,72], 11);
     if(Math.cos((a + b) / 2 - ang) > .86) continue;                 // where the street comes in
-    quad(M, y(R, a, .15), y(R, b, .15), y(R + .25, b, .15), y(R + .25, a, .15), [150,150,146], 16); quad(M, y(R + .25, a, .135), y(R + .25, b, .135), y(R + 2.3, b, .135), y(R + 2.3, a, .135), [176,174,168], 16);
+    quad(M, y(R, a, .2), y(R, b, .2), y(R + .25, b, .2), y(R + .25, a, .2), KERB, 16); quad(M, y(R, a, .1), y(R, b, .1), y(R, b, .2), y(R, a, .2), KERB, 16); quad(M, y(R + .25, a, .17), y(R + .25, b, .17), y(R + 1.7, b, .17), y(R + 1.7, a, .17), GRASS, 16); quad(M, y(R + 1.7, a, .18), y(R + 1.7, b, .18), y(R + 3.2, b, .18), y(R + 3.2, a, .18), PATH, 16);
   }
 }
 
@@ -302,7 +340,8 @@ async function build(tx, tz, lod){
   }
   const clear = (x, z) => roadDist(x, z)[0] > .3 && !juncs.some(J => Math.hypot(x - J.x, z - J.z) < J.rad + 1);
   const pierClear = (x, z, cls) => { for(let i = 0; i < segs.length; i += 6){ if(segs[i+4] === cls) continue; const ax = segs[i], az = segs[i+1], dx = segs[i+2] - ax, dz = segs[i+3] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); if(Math.hypot(x - ax - dx * t, z - az - dz * t) < segs[i+4] / 2 + 1) return false; } return true; };
-  for(const r of roads) road(M, r.P, r.L, r.cls, r.oneway, ox, oz, (x, z, c) => c === undefined ? clear(x, z) : pierClear(x, z, widthOf(c, r.oneway)));
+  const onDeck = (x, z, y) => { for(let i = 0; i < decks.length; i += 7){ const dx = decks[i+3] - decks[i], dz = decks[i+4] - decks[i+1], t = Math.max(0, Math.min(1, ((x - decks[i]) * dx + (z - decks[i+1]) * dz) / (dx * dx + dz * dz || 1))); if(Math.hypot(x - decks[i] - dx * t, z - decks[i+1] - dz * t) < decks[i+6] / 2 - .2 && Math.abs(decks[i+2] + (decks[i+5] - decks[i+2]) * t - y) < 1.4) return true; } return false; };
+  for(const r of roads) road(M, r.P, r.L, r.cls, r.oneway, ox, oz, (x, z, c) => c === undefined ? clear(x, z) : pierClear(x, z, widthOf(c, r.oneway)), onDeck);
   for(const J of juncs) junction(M, J, ox, oz, (x, z) => roadDist(x, z)[0] > .4);
   for(const [x, z, ang] of bowls) bowl(M, x, z, ang, ox, oz);
   /* footprints */

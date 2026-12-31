@@ -104,6 +104,47 @@ KINDS_ = None
 # ---- road network: junctions, dead ends, grade separation ----
 WIDTH = [22, 7, 14, 6, 13, 6, 11, 5.5, 9, 5, 7, 7.5, 5]
 def key(p): return (int(round(p[0])), int(round(p[1])))
+# join ways that simply continue (same class, name, direction), then round off every bend that is not a junction
+def smooth_roads(rows):
+    at = collections.defaultdict(list)
+    for r, (_, _, _, a) in enumerate(rows): at[key(a[0])].append((r, 0)); at[key(a[-1])].append((r, 1))
+    nodes = collections.Counter()
+    for _, _, _, a in rows:
+        ks = [key(p) for p in a]
+        for u, v in zip(ks[:-1], ks[1:]):
+            if u != v: nodes[u] += 1; nodes[v] += 1
+    used = [False] * len(rows); out = []
+    def extend(chain, head):
+        while True:
+            k = key(chain[-1])
+            if nodes[k] != 2: return chain
+            for r, end in at[k]:
+                c_, nm, ow, a = rows[r]
+                if used[r] or (c_, nm) != head[:2]: continue
+                if ow != 0 and ow != (head[2] if end == 0 else -head[2]): continue
+                if ow == 0 and head[2] != 0: continue
+                used[r] = True; chain = np.vstack([chain, (a if end == 0 else a[::-1])[1:]]); break
+            else: return chain
+    for r, (c_, nm, ow, a) in enumerate(rows):
+        if used[r]: continue
+        used[r] = True; head = (c_, nm, ow)
+        chain = extend(np.array(a), head)
+        chain = extend(chain[::-1], (c_, nm, -ow))[::-1]
+        pts = [chain[0]]
+        for i in range(1, len(chain) - 1):
+            u, v, w = chain[i - 1], chain[i], chain[i + 1]
+            d1, d2 = v - u, w - v; l1, l2 = math.hypot(*d1), math.hypot(*d2)
+            ang = math.acos(max(-1, min(1, float(d1 @ d2) / max(l1 * l2, 1e-9))))
+            t = min(22.0, .47 * l1, .47 * l2)
+            if nodes[key(v)] != 2 or ang < .06 or ang > 2.4 or t < 1.5: pts.append(v); continue
+            p0, p2 = v - d1 / l1 * t, v + d2 / l2 * t
+            n = max(2, min(int(math.ceil(ang / .09)), int(t * 2 / 2.2)))
+            for k in range(n + 1):
+                x = k / n; pts.append((1 - x) ** 2 * p0 + 2 * x * (1 - x) * v + x * x * p2)
+        pts.append(chain[-1])
+        out.append((c_, nm, ow, np.array(pts)))
+    return out
+n0 = len(roads); roads = smooth_roads(roads); print('roads', n0, '->', len(roads), 'after joining and smoothing', flush=True)
 deg = collections.Counter()
 for _, _, _, a in roads:
     ks = [key(p) for p in a]
@@ -142,7 +183,7 @@ for i, j in zip(qa.tolist(), qb.tolist()):
         m_i, m_j = ci in (0, 2), cj in (0, 2)
         if m_i != m_j: top = j if m_i else i
         elif (ci % 2 == 1 and ci < 10) != (cj % 2 == 1 and cj < 10): top = i if ci % 2 == 1 else j
-        else: top = i if ci <= cj else j
+        else: top = i if (ci, str(roads[i][1])) <= (cj, str(roads[j][1])) else j      # by name on ties, so both carriageways agree
         crossings.append((top, j if top == i else i, P_))
 print('grade separations', len(crossings), flush=True)
 def densify(a, step=20):
@@ -171,8 +212,8 @@ if crossings:
     lift = {}; unders = collections.defaultdict(set)
     for top, under, P_ in crossings: unders[key(P_)].add(under)
     import heapq
-    H, FLAT, RAMP = 5.8, 14.0, 110.0
-    for top, under, P_ in crossings:
+    H, FLAT, RAMP, DECK = 6.8, 18.0, 150.0, 1.3
+    def raise_at(top, under, P_, H):
         s0 = key(P_); best = {s0: 0.0}; h = [(0.0, s0)]
         while h:
             d, n_ = heapq.heappop(h)
@@ -183,6 +224,27 @@ if crossings:
                 if r in unders[s0]: continue
                 nd = d + l
                 if nd < RAMP and nd < best.get(m_, 1e9): best[m_] = nd; heapq.heappush(h, (nd, m_))
+    def height_on(r, P_):
+        a = dense[r]; u = a[:-1]; v = a[1:] - u; l2 = (v * v).sum(1); t = np.clip(((P_ - u) * v).sum(1) / np.maximum(l2, 1e-9), 0, 1); k = int(np.argmin(np.hypot(*(u + v * t[:, None] - P_).T)))
+        za, zb = lift.get(key(a[k]), 0.0), lift.get(key(a[k + 1]), 0.0); return za + (zb - za) * t[k]
+    for top, under, P_ in crossings: raise_at(top, under, P_, H)
+    def press_down():       # keep the road underneath on the ground, unless it is itself a bridge right there
+        tops = collections.defaultdict(list)
+        for t_, u_, P_ in crossings: tops[t_].append(P_)
+        for t_, u_, P_ in crossings:
+            if any(math.hypot(*(q - P_)) < 60 for q in tops[u_]): continue
+            for p in dense[u_]:
+                d = math.hypot(*(p - P_))
+                if d < RAMP and key(p) in lift:
+                    x = min(1.0, max(0.0, (d - 30) / (RAMP - 30))); lift[key(p)] = min(lift[key(p)], H * x * x * (3 - 2 * x))
+    for again in range(4):
+        press_down()
+        for t_, u_, P_ in crossings:           # anything still tight: lift the upper road again, over whatever is below
+            below = height_on(u_, P_)
+            if height_on(t_, P_) - below < H - .6: raise_at(t_, u_, P_, min(20.0, below + H))
+if crossings:
+    gaps = np.array([height_on(t_, P_) - height_on(u_, P_) for t_, u_, P_ in crossings]) - DECK
+    print('clearance under decks: >=5 m', int((gaps >= 5).sum()), ' 3.5-5 m', int(((gaps >= 3.5) & (gaps < 5)).sum()), ' under 3.5 m', int((gaps < 3.5).sum()), flush=True)
 for idx, (c_, nm, ow, a) in enumerate(roads):
     z = None
     if crossings and idx in dense:
