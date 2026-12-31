@@ -15,7 +15,7 @@
     /* ---------- GL ---------- */
     const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if(!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
     const program = (v, f) => { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, '#version 300 es\nprecision highp float;' + v)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, '#version 300 es\nprecision highp float; precision highp sampler2DShadow;' + f)); gl.linkProgram(p); if(!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-      p.u = {}; for(const n of ['mvp', 'off', 'fog', 'tex', 'sm', 'smat', 'model', 'fwd', 'right', 'up']) p.u[n] = gl.getUniformLocation(p, n); return p; };
+      p.u = {}; for(const n of ['mvp', 'off', 'fog', 'tex', 'sm', 'smat', 'model', 'fwd', 'right', 'up', 'det']) p.u[n] = gl.getUniformLocation(p, n); return p; };
     const SUN = 'const vec3 L=vec3(.452,.713,.536);';
     const COMMON = SUN + `uniform float fog; uniform sampler2DShadow sm; uniform mat4 smat;
 const vec3 SKY=vec3(.72,.81,.90);
@@ -25,6 +25,8 @@ vec3 light(vec3 c, vec3 n, vec3 w){ float d=max(dot(n,L),0.); float sh=d>0.?shad
 float hh(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
 float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hh(i),hh(i+vec2(1,0)),f.x), mix(hh(i+vec2(0,1)),hh(i+vec2(1,1)),f.x), f.y); }`;
     const SURFACE = `
+uniform mediump sampler2DArray det;
+float dtl(float layer, vec2 q){ return texture(det, vec3(q, layer)).r*2.; }
 /* procedural facades and roofs. uv: metres along the wall / above the ground; p: tile-local position. fade: 1 near, 0 far */
 vec3 surface(vec3 c, float m, vec2 uv, vec3 p, vec3 n, vec3 view, float d, out float gloss){
   gloss=0.; float fade=clamp(1.-(d-60.)/220.,0.,1.), wfade=clamp(1.-(d-300.)/500.,0.,1.);
@@ -33,7 +35,8 @@ vec3 surface(vec3 c, float m, vec2 uv, vec3 p, vec3 n, vec3 view, float d, out f
   if(M>=1 && M<=6 || M==10){
     if(uv.y<0.) return c*.72;
     c*=mix(1., .93+.14*noise(uv*.7), fade);
-    if(M==1){ vec2 b=vec2(uv.x/.24, uv.y/.086); b.x+=step(1.,mod(b.y,2.))*.5; vec2 f=fract(b); float mortar=max(step(f.x,.06), step(f.y,.16)); c=mix(c, mix(c*(.85+.3*hh(floor(b))), vec3(.72,.69,.63), mortar*.8), clamp(1.-(d-14.)/30.,0.,1.)); }
+    if(M==1) c*=mix(1., dtl(0., vec2(uv.x, -uv.y)/1.5), fade);
+    else if(M!=3 && M!=6) c*=mix(1., dtl(1., uv/2.5), .5*fade);
     if(M==2){ float f=fract(uv.y/.18); c*=mix(1., .80+.24*smoothstep(0.,.3,f), fade); }
     if(M==6){ c*=mix(1., .88+.14*sin(uv.x*25.), fade); vec2 g=vec2(uv.x/9., uv.y/3.6); if(uv.y<3.2 && abs(fract(g.x)-.5)<.19) c=vec3(.34,.36,.39)*(.85+.2*step(.5,fract(uv.y/.35))); return c; }
     vec2 cell = M==3 ? vec2(1.5,3.3) : M==4 ? vec2(2.4,3.3) : M==5 ? vec2(2.6,3.1) : M==10 ? vec2(3.2,3.0) : vec2(3.1,3.0);
@@ -60,13 +63,20 @@ vec3 surface(vec3 c, float m, vec2 uv, vec3 p, vec3 n, vec3 view, float d, out f
   }
   if(M==7){ vec2 g=vec2((p.x+p.z)/.3, p.y/.14); g.x+=step(1.,mod(floor(g.y),2.))*.5; vec2 f=fract(g); c*=mix(1., (.82+.3*hh(floor(g)))*(1.-.35*step(f.y,.18)), fade); }
   else if(M==8){ float a=abs(n.x)>abs(n.z)? p.z : p.x; c*=mix(1., .86+.18*sin(a*48.), clamp(1.-(d-20.)/60.,0.,1.)); gloss=.18; }
-  else if(M==9) c*=mix(1., .80+.36*noise(p.xz*3.)+.08*noise(p.xz*.4), fade);
+  else if(M==9) c*=mix(1., dtl(1., p.xz/3.), fade);
   else if(M==11) c*=.90+.20*noise(p.xz*.23)*fade+.14*(noise(p.xz*9.)-.5)*clamp(1.-d/45.,0.,1.)+.05;
-  else if(M==16) c*=mix(1., .92+.16*noise(p.xz*5.+p.y*5.), fade);
+  if(M==11) c*=mix(1., dtl(2., p.xz/3.), fade);
+  if(M==16) c*=mix(1., .92+.16*noise(p.xz*5.+p.y*5.), fade);
   return c;
 }`;
+    function detailTexture(){
+      const tex = gl.createTexture(), set = (size, src) => { gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex); gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGB, size, size, 4, 0, gl.RGB, gl.UNSIGNED_BYTE, src); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); gl.activeTexture(gl.TEXTURE0); };
+      set(1, new Uint8Array([128,128,128,0, 128,128,128,0, 128,128,128,0, 128,128,128,0].filter((v, i) => i % 4 < 3)));
+      const img = new Image(); img.onload = () => set(256, img); img.src = HERE + 'detail.jpg';
+    }
     function initGL(){
       gl = cv.getContext('webgl2', { antialias: true }); if(!gl) throw new Error('This browser has no WebGL2');
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); detailTexture();
       prog = program('layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec4 c; layout(location=3) in vec2 t; uniform mat4 mvp; uniform vec3 off; out vec3 col; out vec2 uv; out float mat; out vec3 w; out vec3 lp; out vec3 nn;\nvoid main(){ w=p+off; lp=p; nn=n; gl_Position=mvp*vec4(w,1); col=c.rgb/255.; mat=c.a; uv=t/10.; }',
         'in vec3 col; in vec2 uv; in float mat; in vec3 w; in vec3 lp; in vec3 nn; out vec4 o;' + COMMON + SURFACE + '\nvoid main(){ float d=length(w); vec3 v=w/d, n=normalize(nn); if(dot(n,v)>0.) n=-n; float gloss_; vec3 c=surface(col,mat,uv,lp,n,v,length(w.xz),gloss_); c=light(c,n,w); c+=vec3(1.,.93,.75)*pow(max(dot(reflect(v,n),L),0.),60.)*gloss_; o=vec4(haze(c,length(w.xz)),1); }');
       gprog = program('layout(location=0) in vec3 p; layout(location=1) in vec2 t; uniform mat4 mvp; uniform vec3 off; out vec2 uv; out vec3 w; out vec3 lp;\nvoid main(){ w=p+off; lp=p; gl_Position=mvp*vec4(w,1); uv=t; }',
@@ -247,7 +257,7 @@ vec3 surface(vec3 c, float m, vec2 uv, vec3 p, vec3 n, vec3 view, float d, out f
       for(const [lx, lz] of [[-.82, -1.42], [.82, -1.42], [-.82, 1.38], [.82, 1.38]]){ q = at(lx, .34, lz); gl.uniformMatrix4fv(mprog.u.model, false, model(q[0], q[1], q[2], P.yaw + (lz < 0 ? steer : 0), spin)); gl.drawArrays(gl.TRIANGLES, 0, wheel.n); }
     }
     let lightVP = new Float32Array(16);
-    const shade = p => { gl.uniform1f(p.u.fog, fogNow); gl.uniformMatrix4fv(p.u.smat, false, lightVP); gl.uniform1i(p.u.sm, 1); }; let fogNow = 3000;
+    const shade = p => { gl.uniform1f(p.u.fog, fogNow); gl.uniformMatrix4fv(p.u.smat, false, lightVP); gl.uniform1i(p.u.sm, 1); if(p.u.det) gl.uniform1i(p.u.det, 2); }; let fogNow = 3000;
     function shadows(rel){
       /* orthographic view along the sun, 190 m around the player, camera-relative like everything else */
       const R = 95, L = [.452, .713, .536], rx = [L[2], 0, -L[0]].map(v => v / Math.hypot(L[0], L[2])), up = [L[1] * rx[2] - L[2] * rx[1], L[2] * rx[0] - L[0] * rx[2], L[0] * rx[1] - L[1] * rx[0]], c = rel(P.x, P.y, P.z);

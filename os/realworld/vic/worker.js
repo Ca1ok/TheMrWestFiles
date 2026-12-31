@@ -8,7 +8,7 @@ onmessage = async e => {
   const m = e.data;
   if(m.init){ meta = m.meta; base = m.base; W = VicShared.world(meta, m.elev, m.land); const a = meta.index; for(let i = 0; i < a.length; i += 5) cells.set(a[i] + ',' + a[i + 1], [a[i + 2], a[i + 3], a[i + 4]]); return; }
   if(m.plan){ try{ const d = await load(m.x, m.z), S = d.s;
-      postMessage({ x: m.x, z: m.z, plan: { roads: (d.r || []).map(([c, n, a]) => [WIDTH[c % 16], unrel(a), S[n]]),
+      postMessage({ x: m.x, z: m.z, plan: { roads: (d.r || []).map(([c, n, a]) => [widthOf(c & 15, c & 48, c >> 6), unrel(a), S[n]]),
         blds: (d.b || []).map(b => unrel(b[0])).concat((d.h || []).filter(h => h[5]).map(h => { const x = h[0] / 10, z = h[1] / 10; return [[x-4,z-5],[x+4,z-5],[x+4,z+5],[x-4,z+5]]; })),
         shops: (d.o || []).map(o => [o[0] / 10, o[1] / 10, S[o[2]]]), nums: (d.h || []).map(h => [h[0] / 10, h[1] / 10, S[h[3]].split(' ')[0]]) } }); }catch(err){ console.warn(err); } return; }
   try{ const r = await build(m.x, m.z, m.lod); postMessage(r.msg, r.transfer); }
@@ -95,7 +95,8 @@ const GLASSC = [[92,128,150],[70,100,122],[120,150,156],[150,132,108],[96,108,12
 const TILE = [[158,76,56],[128,60,48],[92,70,62],[80,82,88]], IRON = [[196,198,196],[96,104,112],[150,66,52],[76,96,84],[170,174,176]];
 const AWNING = [[140,40,36],[36,72,116],[40,104,72],[60,62,68],[170,120,40]];
 const pick = (a, r) => a[Math.min(a.length - 1, r * a.length | 0)];
-function building(M, col, ring, h, kind, use, ox, oz, roadDist){
+const rgb = v => [v >> 16 & 255, v >> 8 & 255, v & 255];
+function building(M, col, ring, h, kind, use, ox, oz, roadDist, look){
   let cx = 0, cz = 0; for(const p of ring){ cx += p[0]; cz += p[1]; } cx /= ring.length; cz /= ring.length;
   const y = W.height(ox + cx, oz + cz), r = hash(Math.round((ox + cx) * 7), Math.round((oz + cz) * 7)), r2 = r * 97 % 1, r3 = r * 31 % 1, u = USE[use] || '';
   h = Math.max(2.4, h);
@@ -110,7 +111,9 @@ function building(M, col, ring, h, kind, use, ox, oz, roadDist){
   /* small convex houses get a hipped roof, everything else is flat with a parapet */
   let turns = 0, area = 0; for(let i = 0; i < ring.length; i++){ const a = ring[i], b = ring[(i + 1) % ring.length], c = ring[(i + 2) % ring.length]; turns |= (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) > 0 ? 1 : 2; area += a[0] * b[1] - b[0] * a[1]; }
   let seen = ring.length <= 24; for(let i = 0; seen && i < ring.length; i++){ const a = ring[i], b = ring[(i + 1) % ring.length]; if(((b[0] - a[0]) * (cz - a[1]) - (b[1] - a[1]) * (cx - a[0])) * area < -Math.abs(area) * .2) seen = false; }
-  const hip = home && seen, eave = hip ? Math.max(2.5, h - 1.4) : h;
+  const [wc, rc, rs] = look || [-1, -1, 0];                      // mapped wall colour, roof colour, roof shape
+  if(wc >= 0) wall = rgb(wc); if(rc >= 0) roof = rgb(rc);
+  const hip = seen && (rs >= 2 ? h <= 14 : home && rs !== 1), eave = hip ? Math.max(2.5, h - 1.4) : h;
   walls(M, col, ring, ox, oz, y, y + eave, wall, mat);
   const out = area > 0 ? 1 : -1;
   for(let i = 0; i < ring.length; i++){
@@ -121,6 +124,16 @@ function building(M, col, ring, h, kind, use, ox, oz, roadDist){
       if(h > 3.5){ quad(M, P(a, .02, eave), P(b, .02, eave), P(b, .02, eave + .6), P(a, .02, eave + .6), wall.map(v => v * .86), 16); quad(M, P(a, .12, eave + .6), P(b, .12, eave + .6), P(b, -.25, eave + .6), P(a, -.25, eave + .6), [196,194,188], 16); }
       if(shop && l > 3 && h > 3.6){ const mx = (a[0] + b[0]) / 2 + nx * 2, mz = (a[1] + b[1]) / 2 + nz * 2; if(roadDist(mx, mz)[0] < 7){ const c = pick(AWNING, hash(i, Math.round(r * 999))); quad(M, P(a, 0, 3.35), P(b, 0, 3.35), P(b, 1.7, 3.05), P(a, 1.7, 3.05), c, 16); quad(M, P(a, 1.7, 3.05), P(b, 1.7, 3.05), P(b, 1.7, 2.82), P(a, 1.7, 2.82), c, 16); } }
     }
+  }
+  /* front door on the side nearest the street, and a chimney on some older homes */
+  if(home){
+    let best = null;
+    for(let i = 0; i < ring.length; i++){ const a = ring[i], b = ring[(i + 1) % ring.length], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz); if(l < 2.4) continue; const nx = out * dz / l, nz = -out * dx / l, d = roadDist((a[0] + b[0]) / 2 + nx * 3, (a[1] + b[1]) / 2 + nz * 3)[0]; if(!best || d < best.d) best = { d, a, nx, nz, tx: dx / l, tz: dz / l, l }; }
+    if(best && best.d < 30){ const { a, nx, nz, tx, tz, l } = best, P = (s, o, hh) => [a[0] + tx * s + nx * o, y + hh, a[1] + tz * s + nz * o], s = l * (.25 + r2 * .5);
+      quad(M, P(s - .55, .03, 0), P(s + .55, .03, 0), P(s + .55, .03, 2.25), P(s - .55, .03, 2.25), [236,234,228], 16);
+      quad(M, P(s - .46, .05, 0), P(s + .46, .05, 0), P(s + .46, .05, 2.15), P(s - .46, .05, 2.15), pick([[96,56,40],[52,60,70],[132,44,40],[66,84,72],[206,200,190]], r3), 16);
+      quad(M, P(s - .9, 0, 2.45), P(s + .9, 0, 2.45), P(s + .9, 1, 2.3), P(s - .9, 1, 2.3), roof, rmat); }
+    if(hip && r3 > .55) box(M, cx + 1.2, y, cz + .8, 1, 0, .28, .4, eave - .3, eave + 2.5, pick(BRICK, r), 1);
   }
   if(!hip) for(const t of earcut(ring)) tri(M, ...t.map(i => [ring[i][0], y + eave, ring[i][1]]), roof, rmat);
 }
@@ -194,10 +207,10 @@ function densifyRoad(pts, lift){
   return { P, L };
 }
 /* a one-way row is a single carriageway, so it is narrower than a two-way road of the same class */
-const ONEWAY_W = [14,7,11,6,9,5.5,8,5.5,7,5,6,6,5], widthOf = (cls, oneway) => oneway ? ONEWAY_W[cls] : WIDTH[cls];
+const ONEWAY_W = [14,7,11,6,9,5.5,8,5.5,7,5,6,6,5], widthOf = (cls, oneway, lanes) => lanes ? Math.max(cls >= 11 ? 6 : 4.5, lanes * 3.3 + (oneway ? .8 : 1.2)) : oneway ? ONEWAY_W[cls] : WIDTH[cls];
 const DECK = 1.3, CONC = [178,176,170], KERB = [168,167,160], PATH = [184,180,172], GRASS = [104,128,70];
-function road(M, P, L, cls, oneway, ox, oz, clear, onDeck){
-  const w = widthOf(cls, oneway), lift = .05 + (12 - cls) * .004;
+function road(M, P, L, cls, oneway, ox, oz, clear, onDeck, nl){
+  const w = widthOf(cls, oneway, nl), lift = .05 + (12 - cls) * .004;
   const N = P.map((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; return [-dz / l, dx / l]; });
   const at = (i, off, up) => { const x = P[i][0] + N[i][0] * off, z = P[i][1] + N[i][1] * off; return [x, W.height(ox + x, oz + z) + L[i] + up, z]; };
   const band = (i, a, b, up, col, mat) => quad(M, at(i, a, up), at(i, b, up), at(i + 1, b, up), at(i + 1, a, up), col, mat);
@@ -226,7 +239,7 @@ function road(M, P, L, cls, oneway, ox, oz, clear, onDeck){
       if((cls === 0 || cls === 2) && free(s, w/2 + 1.1)){ quad(M, at(i, o, .45), at(i + 1, o, .45), at(i + 1, o, .8), at(i, o, .8), [168,172,176], 6); box(M, P[i][0] + N[i][0] * o, at(i, o, 0)[1], P[i][1] + N[i][1] * o, -N[i][1], N[i][0], .06, .06, 0, .8, [120,122,126], 16); }
     }
     const dash = Math.floor(run / 9) % 2 === 0, line = (o, hw) => band(i, o - hw, o + hw, lift + .014, white);
-    if(oneway){ const lanes = Math.max(1, Math.round(w / 3.5)); for(let k = 1; k < lanes; k++) if(Math.floor(run / 6) % 2 === 0) line(-w/2 + w * k / lanes, .06); if(cls <= 3){ line(-w/2 + .4, .09); line(w/2 - .4, .09); } }
+    if(oneway){ const lanes = nl || Math.max(1, Math.round(w / 3.5)); for(let k = 1; k < lanes; k++) if(Math.floor(run / 6) % 2 === 0) line(-w/2 + w * k / lanes, .06); if(cls <= 3){ line(-w/2 + .4, .09); line(w/2 - .4, .09); } }
     else if(cls <= 6){ line(-.14, .05); line(.14, .05); if(w >= 13){ if(dash){ line(-w/4, .06); line(w/4, .06); } } line(-w/2 + .5, .06); line(w/2 - .5, .06); }
     else if(cls <= 9){ line(0, .06); }
     else if(cls === 11 && w > 7){ if(dash) line(0, .045); }
@@ -257,7 +270,7 @@ function road(M, P, L, cls, oneway, ox, oz, clear, onDeck){
 /* an intersection: one clean slab of asphalt over the meeting roads, rounded kerbs, stop / give-way lines, crossings and signals */
 function junction(M, J, ox, oz, free){
   const { x, z, lift, signal, arms } = J, y = (px, pz, up) => [px, W.height(ox + px, oz + pz) + lift + up, pz];
-  const A = arms.map(a => ({ ...a, hw: widthOf(a.cls, a.oneway) / 2, dx: Math.cos(a.ang), dz: Math.sin(a.ang) })).sort((p, q) => p.ang - q.ang);
+  const A = arms.map(a => ({ ...a, hw: widthOf(a.cls, a.oneway, a.lanes) / 2, dx: Math.cos(a.ang), dz: Math.sin(a.ang) })).sort((p, q) => p.ang - q.ang);
   for(const a of A) a.r = J.reach(a);
   const up = .112, edge = (a, side, d) => [x + a.dx * d - a.dz * a.hw * side, z + a.dz * d + a.dx * a.hw * side];   // side -1 / +1
   const ring = [];
@@ -271,7 +284,7 @@ function junction(M, J, ox, oz, free){
     ring.push(...curve.slice(1, -1));
     if(a.cls >= 4 && a.cls !== 10 && b.cls >= 4 && b.cls !== 10 && lift < .5) for(let k = 0; k < 6; k++){
       const p = curve[k], q = curve[k + 1], out = (v, d) => { const ex = v[0] - x, ez = v[1] - z, l = Math.hypot(ex, ez) || 1; return [v[0] + ex / l * d, v[1] + ez / l * d]; };
-      if(!free(...out([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], 1.2))) continue;       // another carriageway runs there
+      if(![.6, 1.6, 2.6].every(d => free(...out([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], d)))) continue;       // another carriageway runs there
       const P = (v, d, h) => y(...out(v, d), h);
       quad(M, P(p, 0, .1), P(q, 0, .1), P(q, 0, .2), P(p, 0, .2), KERB, 16); quad(M, P(p, 0, .2), P(q, 0, .2), P(q, .2, .2), P(p, .2, .2), KERB, 16); quad(M, P(p, .2, .19), P(q, .2, .19), P(q, 2.6, .19), P(p, 2.6, .19), PATH, 16); quad(M, P(p, 2.6, -.05), P(q, 2.6, -.05), P(q, 2.6, .19), P(p, 2.6, .19), KERB, 16);
     }
@@ -306,6 +319,55 @@ function junction(M, J, ox, oz, free){
   }
 }
 
+/* car parks from mapped outlines: asphalt, kerbed edge, marked bays either side of each mapped aisle */
+function parkingLots(M, lots, aisles, ox, oz, free){
+  const y = (x, z, up) => [x, W.height(ox + x, oz + z) + up, z];
+  const inside = (r, x, z) => { let c = false; for(let i = 0, j = r.length - 1; i < r.length; j = i++){ const [ax, az] = r[i], [bx, bz] = r[j]; if((az > z) !== (bz > z) && x < (bx - ax) * (z - az) / (bz - az) + ax) c = !c; } return c; };
+  const face = (a, b, c, depth) => {          // split big triangles so they follow the ground
+    const d = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+    if(depth < 4 && Math.max(d(a, b), d(b, c), d(c, a)) > 14){ const m = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], ab = m(a, b), bc = m(b, c), ca = m(c, a); face(a, ab, ca, depth + 1); face(ab, b, bc, depth + 1); face(ca, bc, c, depth + 1); face(ab, bc, ca, depth + 1); }
+    else tri(M, y(...a, .04), y(...b, .04), y(...c, .04), [78,80,84], 11);
+  };
+  const strip = (ax, az, bx, bz, hw, up, col, mat) => { const l = Math.hypot(bx - ax, bz - az) || 1, nx = -(bz - az) / l * hw, nz = (bx - ax) / l * hw; quad(M, y(ax + nx, az + nz, up), y(ax - nx, az - nz, up), y(bx - nx, bz - nz, up), y(bx + nx, bz + nz, up), col, mat); };
+  for(const r of lots){
+    const ring = r.slice(0, -1); if(ring.length < 3) continue;
+    for(const t of earcut(ring)) face(...t.map(i => ring[i]), 0);
+    for(let i = 0; i < ring.length; i++){ const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], n = Math.ceil(Math.hypot(bx - ax, bz - az) / 4);
+      for(let k = 0; k < n; k++){ const px = ax + (bx - ax) * k / n, pz = az + (bz - az) * k / n, qx = ax + (bx - ax) * (k + 1) / n, qz = az + (bz - az) * (k + 1) / n; if(free((px + qx) / 2, (pz + qz) / 2)) strip(px, pz, qx, qz, .12, .13, KERB, 16); } }
+  }
+  for(const a of aisles) for(let i = 0; i < a.length - 1; i++){
+    const [ax, az] = a[i], [bx, bz] = a[i+1], l = Math.hypot(bx - ax, bz - az); if(l < .5) continue;
+    const ux = (bx - ax) / l, uz = (bz - az) / l, lot = lots.find(r => inside(r, (ax + bx) / 2, (az + bz) / 2));
+    if(!lot){ strip(ax, az, bx, bz, 3, .045, [78,80,84], 11); continue; }
+    for(let s = 1.3; s < l; s += 2.6) for(const side of [-1, 1]){
+      const px = ax + ux * s - uz * side * 3, pz = az + uz * s + ux * side * 3, qx = ax + ux * s - uz * side * 8, qz = az + uz * s + ux * side * 8;
+      if(inside(lot, qx, qz) && free(qx, qz)) strip(px, pz, qx, qz, .05, .065, [222,222,216], 0);
+    }
+  }
+}
+
+/* mapped street lamps, power poles, wires and fences */
+function furniture(M, poles, lines, ox, oz, free){
+  for(const [px, pz, kind] of poles){
+    const x = px / 10, z = pz / 10; if(!free(x, z)) continue; const y = W.height(ox + x, oz + z);
+    if(kind === 0){ cyl(M, x, y, z, .11, .07, 7.5, [96,100,104], 16, 6); box(M, x, y, z, 1, 0, .55, .14, 7.45, 7.62, [70,74,78], 16); }
+    else { cyl(M, x, y, z, .17, .12, 10.5, [112,88,64], 16, 6); box(M, x, y, z, 1, 0, .9, .06, 9.9, 10.05, [96,74,52], 16); }
+  }
+  const H = [1.6, 1.3, 1.4, .8], C = [[150,118,84], [172,160,146], [74,108,52], [170,174,178]];
+  for(const [kind, pts] of lines) for(let i = 0; i < pts.length - 1; i++){
+    const [ax, az] = pts[i], [bx, bz] = pts[i+1], l = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(l / 5)); if(l < .3) continue;
+    for(let k = 0; k < n; k++){
+      const x0 = ax + (bx - ax) * k / n, z0 = az + (bz - az) * k / n, x1 = ax + (bx - ax) * (k + 1) / n, z1 = az + (bz - az) * (k + 1) / n;
+      const g0 = W.height(ox + x0, oz + z0), g1 = W.height(ox + x1, oz + z1);
+      if(kind === 4){ for(const o of [-.6, .6]){ const nx = -(bz - az) / l * o, nz = (bx - ax) / l * o; quad(M, [x0 + nx, g0 + 9.98, z0 + nz], [x1 + nx, g1 + 9.98, z1 + nz], [x1 + nx, g1 + 10.02, z1 + nz], [x0 + nx, g0 + 10.02, z0 + nz], [44,44,46], 0); } continue; }
+      if(!free((x0 + x1) / 2, (z0 + z1) / 2)) continue;
+      const t = kind === 2 ? .45 : kind === 1 ? .12 : .03, nx = -(bz - az) / l * t, nz = (bx - ax) / l * t, h = H[kind], col = C[kind];
+      for(const s of [-1, 1]) quad(M, [x0 + nx * s, g0 + (kind === 3 ? .45 : 0), z0 + nz * s], [x1 + nx * s, g1 + (kind === 3 ? .45 : 0), z1 + nz * s], [x1 + nx * s, g1 + h, z1 + nz * s], [x0 + nx * s, g0 + h, z0 + nz * s], col, kind === 0 ? 2 : 16);
+      quad(M, [x0 + nx, g0 + h, z0 + nz], [x1 + nx, g1 + h, z1 + nz], [x1 - nx, g1 + h, z1 - nz], [x0 - nx, g0 + h, z0 - nz], col, 16);
+    }
+  }
+}
+
 /* the turning bowl at the end of a court */
 function bowl(M, x, z, ang, ox, oz){
   const R = 9.5, y = (r, t, up) => { const px = x + Math.cos(t) * r, pz = z + Math.sin(t) * r; return [px, W.height(ox + px, oz + pz) + up, pz]; };
@@ -322,33 +384,35 @@ async function build(tx, tz, lod){
   /* roads */
   const roads = [];
   for(const [code, name, a, z] of d.r || []){
-    const cls = code % 16, oneway = code >= 16, pts = unrel(a); let lf = z || null;
-    if(code >= 32){ pts.reverse(); if(lf) lf = lf.slice().reverse(); }
-    const { P, L } = densifyRoad(pts, lf); roads.push({ cls, oneway, P, L });
+    const cls = code & 15, oneway = (code & 48) > 0, nl = code >> 6, pts = unrel(a); let lf = z || null;
+    if(code & 32){ pts.reverse(); if(lf) lf = lf.slice().reverse(); }
+    const { P, L } = densifyRoad(pts, lf); roads.push({ cls, oneway, nl, P, L });
     let ni = names.indexOf(S[name]); if(ni < 0) ni = names.push(S[name]) - 1;
-    for(let i = 0; i < P.length - 1; i++){ segs.push(P[i][0], P[i][1], P[i+1][0], P[i+1][1], widthOf(cls, oneway), ni); if(L[i] > .3 || L[i+1] > .3) decks.push(P[i][0], P[i][1], W.height(ox + P[i][0], oz + P[i][1]) + L[i], P[i+1][0], P[i+1][1], W.height(ox + P[i+1][0], oz + P[i+1][1]) + L[i+1], widthOf(cls, oneway)); }
+    for(let i = 0; i < P.length - 1; i++){ segs.push(P[i][0], P[i][1], P[i+1][0], P[i+1][1], widthOf(cls, oneway, nl), ni); if(L[i] > .3 || L[i+1] > .3) decks.push(P[i][0], P[i][1], W.height(ox + P[i][0], oz + P[i][1]) + L[i], P[i+1][0], P[i+1][1], W.height(ox + P[i+1][0], oz + P[i+1][1]) + L[i+1], widthOf(cls, oneway, nl)); }
   }
   const bowls = (d.C || []).map(c => [c[0] / 10, c[1] / 10, c[2] * Math.PI / 180]);
   if(bowls.length && !names.length) names.push('');
   for(const [x, z] of bowls) segs.push(x, z, x + .01, z, 19, 0);
   const roadDist = (x, z) => { let best = 1e9, bx = 0, bz = 0; for(let i = 0; i < segs.length; i += 6){ const ax = segs[i], az = segs[i+1], dx = segs[i+2] - ax, dz = segs[i+3] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))), ex = x - ax - dx * t, ez = z - az - dz * t, q = Math.hypot(ex, ez) - segs[i+4] / 2; if(q < best){ best = q; bx = ex; bz = ez; } } return [best, bx, bz]; };
   /* junctions, then roads (which leave footpaths out wherever asphalt already is), then bowls */
-  const juncs = (d.J || []).map(([jx, jz, lf, signal, a]) => { const arms = []; for(let i = 0; i < a.length; i += 3) arms.push({ ang: a[i] * Math.PI / 180, cls: a[i+1], arrive: a[i+2] & 1, oneway: a[i+2] >> 1 }); return { x: jx / 10, z: jz / 10, lift: lf / 10, signal, arms }; });
+  const juncs = (d.J || []).map(([jx, jz, lf, signal, a]) => { const arms = []; for(let i = 0; i < a.length; i += 3) arms.push({ ang: a[i] * Math.PI / 180, cls: a[i+1], arrive: a[i+2] & 1, oneway: (a[i+2] >> 1) & 1, lanes: a[i+2] >> 2 }); return { x: jx / 10, z: jz / 10, lift: lf / 10, signal, arms }; });
   for(const J of juncs){
-    J.reach = a => { let r = a.hw + .5; for(const b of J.arms){ const s = Math.abs(Math.sin(a.ang - b.ang)), bw = widthOf(b.cls, b.oneway) / 2; if(s > .25) r = Math.max(r, (bw + a.hw * Math.abs(Math.cos(a.ang - b.ang))) / s + .6); else if(b !== a && Math.cos(a.ang - b.ang) > 0) r = Math.max(r, a.hw + bw + 2); } return Math.min(r, 20); };
-    J.rad = Math.max(...J.arms.map(a => J.reach({ ...a, hw: widthOf(a.cls, a.oneway) / 2 })));
+    J.reach = a => { let r = a.hw + .5; for(const b of J.arms){ const s = Math.abs(Math.sin(a.ang - b.ang)), bw = widthOf(b.cls, b.oneway, b.lanes) / 2; if(s > .25) r = Math.max(r, (bw + a.hw * Math.abs(Math.cos(a.ang - b.ang))) / s + .6); else if(b !== a && Math.cos(a.ang - b.ang) > 0) r = Math.max(r, a.hw + bw + 2); } return Math.min(r, 20); };
+    J.rad = Math.max(...J.arms.map(a => J.reach({ ...a, hw: widthOf(a.cls, a.oneway, a.lanes) / 2 })));
   }
   const clear = (x, z) => roadDist(x, z)[0] > .3 && !juncs.some(J => Math.hypot(x - J.x, z - J.z) < J.rad + 1);
   const pierClear = (x, z, cls) => { for(let i = 0; i < segs.length; i += 6){ if(segs[i+4] === cls) continue; const ax = segs[i], az = segs[i+1], dx = segs[i+2] - ax, dz = segs[i+3] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); if(Math.hypot(x - ax - dx * t, z - az - dz * t) < segs[i+4] / 2 + 1) return false; } return true; };
   const onDeck = (x, z, y) => { for(let i = 0; i < decks.length; i += 7){ const dx = decks[i+3] - decks[i], dz = decks[i+4] - decks[i+1], t = Math.max(0, Math.min(1, ((x - decks[i]) * dx + (z - decks[i+1]) * dz) / (dx * dx + dz * dz || 1))); if(Math.hypot(x - decks[i] - dx * t, z - decks[i+1] - dz * t) < decks[i+6] / 2 - .2 && Math.abs(decks[i+2] + (decks[i+5] - decks[i+2]) * t - y) < 1.4) return true; } return false; };
-  for(const r of roads) road(M, r.P, r.L, r.cls, r.oneway, ox, oz, (x, z, c) => c === undefined ? clear(x, z) : pierClear(x, z, widthOf(c, r.oneway)), onDeck);
+  for(const r of roads) road(M, r.P, r.L, r.cls, r.oneway, ox, oz, (x, z, c) => c === undefined ? clear(x, z) : pierClear(x, z, widthOf(c, r.oneway, r.nl)), onDeck, r.nl);
+  parkingLots(M, (d.K || []).map(unrel), (d.Q || []).map(q => unrel(q[0])), ox, oz, (x, z) => roadDist(x, z)[0] > .3);
+  furniture(M, d.P || [], (d.F || []).map(f => [f[0], unrel(f[1])]), ox, oz, (x, z) => roadDist(x, z)[0] > .2);
   for(const J of juncs) junction(M, J, ox, oz, (x, z) => roadDist(x, z)[0] > .4);
   for(const [x, z, ang] of bowls) bowl(M, x, z, ang, ox, oz);
   /* footprints */
-  const marks = LANDMARKS.filter(m => m.x >= ox && m.x < ox + T && m.z >= oz && m.z < oz + T), foot = (d.b || []).map(([ring, h, kind, use]) => ({ ring: unrel(ring), h: h / 10, kind, use }));
+  const marks = LANDMARKS.filter(m => m.x >= ox && m.x < ox + T && m.z >= oz && m.z < oz + T), foot = (d.b || []).map(([ring, h, kind, use, ...more]) => ({ ring: unrel(ring), h: h / 10, kind, use, look: more.length ? more : null }));
   for(const m of marks){ let best = null, bd = m.r; const px = m.x - ox, pz = m.z - oz;     // the footprint standing on the landmark's spot, else the nearest
     for(const f of foot){ let inside = false, d = 1e9; f.ring.forEach((p, i) => { const q = f.ring[(i + 1) % f.ring.length], dx = q[0] - p[0], dz = q[1] - p[1]; if((p[1] > pz) !== (q[1] > pz) && px < p[0] + (pz - p[1]) / dz * dx) inside = !inside; const t = Math.max(0, Math.min(1, ((px - p[0]) * dx + (pz - p[1]) * dz) / (dx * dx + dz * dz || 1))); d = Math.min(d, Math.hypot(px - p[0] - dx * t, pz - p[1] - dz * t)); }); if(inside) d = 0; if(d < bd){ bd = d; best = f; } } if(best) best.mark = m; landmark(M, col, m, ox, oz, best); }
-  for(const f of foot) if(f.mark && f.mark.id === 'shrine') continue; else if(f.mark && f.mark.wall) styled(M, col, f, ox, oz); else building(M, col, f.ring, f.h, f.kind, f.use, ox, oz, roadDist);
+  for(const f of foot) if(f.mark && f.mark.id === 'shrine') continue; else if(f.mark && f.mark.wall) styled(M, col, f, ox, oz); else building(M, col, f.ring, f.h, f.kind, f.use, ox, oz, roadDist, f.look);
   /* real business names, hung on the nearest wall */
   const signs = [];
   for(const [sx, sz, n] of d.o || []){ const x = sx / 10 + ox, z = sz / 10 + oz; let best = 18, hit = null; for(let i = 0; i < col.length; i += 4){ const ax = col[i] + ox, az = col[i+1] + oz, dx = col[i+2] - col[i], dz = col[i+3] - col[i+1], l2 = dx * dx + dz * dz; if(l2 < 6) continue; const t = Math.max(.15, Math.min(.85, ((x - ax) * dx + (z - az) * dz) / l2)), px = ax + dx * t, pz = az + dz * t, q = Math.hypot(x - px, z - pz); if(q < best){ const rd = roadDist(px - ox, pz - oz)[0]; if(rd < 25){ best = q; hit = [px, pz, dx, dz, Math.min(Math.sqrt(l2) * .9, 4.2)]; } } }

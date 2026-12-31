@@ -2,7 +2,7 @@
 <extra dir> holds trees.pmtiles (release "trees-latest" of github.com/kchaisor/citycut: City of Melbourne urban forest and Vicmap Tree Urban, both CC BY 4.0;
 OSM points in it are ids only and skipped) and enrich.pmtiles (public/building-enrichment.pmtiles of the same repo: real building uses, City of Melbourne area).
 Needs numpy, shapely>=2, pyproj, pmtiles, mapbox-vector-tile, pillow."""
-import sys, json, gzip, math, os, glob, shutil, collections
+import sys, json, gzip, math, os, glob, shutil, collections, gc
 import numpy as np, shapely
 from shapely.geometry import shape
 from pyproj import Transformer
@@ -80,7 +80,7 @@ for n, f in enumerate(sorted(glob.glob(f'{P}/tiles/*.json.gz'))):
     for cls, name, ref, speed, extra, pts in t.get('roads', []):
         i = ROADS.index(cls) if cls in ROADS else 11
         ow = str(extra.get('oneway', '')).lower(); ow = -1 if ow == '-1' or extra.get('reversed') and ow in ('yes', 'true', '1') else 1 if ow in ('yes', 'true', '1') else 0
-        roads.append((i, name or ref, ow, np.asarray(pts, float)))
+        roads.append((i, (name or ref, 0, 0, 0), ow, np.asarray(pts, float)))
         if i < 7 and i % 2 == 0:
             overview.append([i, np.round(np.array(shapely.LineString(pts).simplify(120).coords)).astype(int).ravel().tolist()])
     for g, surf, flags, name, pts in t.get('tracks', []): lines(pts, 't', [])
@@ -100,7 +100,33 @@ se = json.load(gzip.open(f'{X}/se.json.gz', 'rt'))
 have = shapely.STRtree([shapely.Polygon(b[0]) for b in blds])
 dup = set(have.query([shapely.Polygon(b[0]).centroid for b in se], predicate='intersects')[0].tolist())
 blds += [b for i, b in enumerate(se) if i not in dup]; print('added footprints', len(se) - len(dup), flush=True)
-KINDS_ = None
+# ---- real OSM detail (optional 4th argument): replaces pack roads inside the downloaded areas ----
+covered, signals, parking, aisles, street = None, np.zeros((0, 2)), [], [], (np.zeros((0, 2)), [], [])
+if len(sys.argv) > 4:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import osm_import
+    outline = shapely.union_all([shapely.make_valid(shapely.transform(g, proj)) for g in gj('state_outline')])
+    if 'Line' in outline.geom_type or outline.geom_type == 'LinearRing': outline = shapely.union_all([shapely.Polygon(l.coords) for l in getattr(outline, 'geoms', [outline])])
+    covered, osm_roads, signals, parking, aisles, street = osm_import.load(sys.argv[4], proj, outline.simplify(30))
+    parts = shapely.get_parts(shapely.get_parts(covered)); covered = shapely.union_all(parts[shapely.get_type_id(parts) == 3])      # polygons only
+    print('covered km2', round(covered.area / 1e6), flush=True)
+    shapely.prepare(covered)
+    def cut(a, op):
+        g = op(shapely.LineString(a), covered)
+        return [np.array(p.coords) for p in getattr(g, 'geoms', [g]) if p.geom_type == 'LineString' and p.length > 1]
+    def split(rows):
+        geo_ = np.array([shapely.LineString(a) for _, _, _, a in rows], object)
+        return shapely.contains(covered, geo_).tolist(), shapely.intersects(covered, geo_).tolist()
+    kept = []
+    for (c_, nm, ow, a), i_, t_ in zip(roads, *split(roads)):
+        if not t_: kept.append((c_, nm, ow, a))
+        elif not i_: kept += [(c_, nm, ow, p) for p in cut(a, shapely.difference)]
+    for (c_, nm, ow, a), i_, t_ in zip(osm_roads, *split(osm_roads)):
+        if i_: kept.append((c_, nm, ow, a))
+        elif t_: kept += [(c_, nm, ow, p) for p in cut(a, shapely.intersection)]
+    edge = covered.boundary.segmentize(400).buffer(8); shapely.prepare(edge)
+    signal_tree = shapely.STRtree(shapely.points(signals))
+    print('osm roads', len(osm_roads), 'signals', len(signals), 'parking lots', len(parking), 'aisles', len(aisles), flush=True)
+    roads = kept
 # ---- road network: junctions, dead ends, grade separation ----
 WIDTH = [22, 7, 14, 6, 13, 6, 11, 5.5, 9, 5, 7, 7.5, 5]
 def key(p): return (int(round(p[0])), int(round(p[1])))
@@ -151,7 +177,8 @@ for _, _, _, a in roads:
     for u, v in zip(ks[:-1], ks[1:]):
         if u != v: deg[u] += 1; deg[v] += 1
 arms = collections.defaultdict(list); ends = {}
-for c_, _, ow, a in roads:
+for c_, nm_, ow, a in roads:
+    lanes_ = nm_[1]
     for i in range(len(a)):
         k = key(a[i])
         if deg[k] < 3 and deg[k] != 1: continue
@@ -160,7 +187,7 @@ for c_, _, ow, a in roads:
                 d = a[j] - a[i]
                 if math.hypot(*d) > .5:
                     arrive = ow == 0 or ow == -out_          # can traffic drive INTO the node along this arm
-                    arms[k].append((int(round(math.degrees(math.atan2(d[1], d[0])))) % 360, c_, int(arrive) + (2 if ow else 0)))
+                    arms[k].append((int(round(math.degrees(math.atan2(d[1], d[0])))) % 360, c_, int(arrive) + (2 if ow else 0) + 4 * lanes_))
                     if deg[k] == 1: ends[k] = (c_, a[i], d)
 print('junction nodes', sum(1 for v in arms.values() if len(v) > 2), flush=True)
 # crossings with no shared node = one road passes over the other
@@ -170,7 +197,9 @@ crossings = []
 for i, j in zip(qa.tolist(), qb.tolist()):
     if j <= i: continue
     ci, cj = roads[i][0], roads[j][0]
-    if min(ci, cj) > 5: continue                       # two small streets crossing without a node is usually a data artefact
+    real = roads[i][1][3] or roads[j][1][3]; li, lj = roads[i][1][2], roads[j][1][2]
+    if real and li == lj: continue                     # mapped data: same level means no bridge there
+    if not real and min(ci, cj) > 5: continue                       # two small streets crossing without a node is usually a data artefact
     pt = shapely.intersection(geo[i], geo[j])
     for q in getattr(pt, 'geoms', [pt]):
         if q.geom_type != 'Point': continue
@@ -181,9 +210,10 @@ for i, j in zip(qa.tolist(), qb.tolist()):
         if abs(float(np.dot(seg(i), seg(j)))) > .94: continue
         # which is on top: the other road goes over a freeway, a ramp goes over a mainline, otherwise the busier road
         m_i, m_j = ci in (0, 2), cj in (0, 2)
-        if m_i != m_j: top = j if m_i else i
+        if real: top = i if li > lj else j
+        elif m_i != m_j: top = j if m_i else i
         elif (ci % 2 == 1 and ci < 10) != (cj % 2 == 1 and cj < 10): top = i if ci % 2 == 1 else j
-        else: top = i if (ci, str(roads[i][1])) <= (cj, str(roads[j][1])) else j      # by name on ties, so both carriageways agree
+        else: top = i if (ci, roads[i][1][0]) <= (cj, roads[j][1][0]) else j      # by name on ties, so both carriageways agree
         crossings.append((top, j if top == i else i, P_))
 print('grade separations', len(crossings), flush=True)
 def densify(a, step=20):
@@ -250,12 +280,14 @@ for idx, (c_, nm, ow, a) in enumerate(roads):
     if crossings and idx in dense:
         a = dense[idx]; under_here = [P_ for t_, u_, P_ in crossings if u_ == idx] if False else None
         z = np.array([lift.get(key(p), 0.0) for p in a])
-    lines(a, 'r', [c_ + (16 if ow == 1 else 32 if ow == -1 else 0)], nm, z)      # +16 one-way along the points, +32 against
+    lines(a, 'r', [c_ + (16 if ow == 1 else 32 if ow == -1 else 0) + 64 * nm[1]], nm[0], z)      # +16 one-way along the points, +32 against
 print('roads written', flush=True)
 for k, v in arms.items():
     if len(v) < 3 or any(c_ == 0 for _, c_, _ in v): continue
     major = sum(1 for _, c_, _ in v if c_ in (2, 4, 6, 8))
     signal = int(len(v) >= 4 and major >= 4 and any(c_ <= 6 for _, c_, _ in v) or major >= 3 and sum(1 for _, c_, _ in v if c_ <= 6) >= 3)
+    if covered is not None and covered.contains(shapely.Point(k)):
+        signal = int(len(signal_tree.query(shapely.Point(k), predicate='dwithin', distance=32)) > 0)      # mapped lights only
     _, c = cell(*k)
     cx, cz = int(k[0] // T), int(k[1] // T)
     add(c, 'J', [int((k[0] - cx * T) * 10), int((k[1] - cz * T) * 10), int(round((lift.get(k, 0) if crossings else 0) * 10)), signal, [x for arm in v for x in arm]])
@@ -266,9 +298,19 @@ if cand:
     count = collections.Counter(hit[0].tolist())
     for n_, (k, (c_, p, d)) in enumerate(cand):
         if count[n_] > 1: continue
+        if covered is not None and edge.contains(shapely.Point(p)): continue
         _, c = cell(*p); cx, cz = int(p[0] // T), int(p[1] // T)
         add(c, 'C', [int((p[0] - cx * T) * 10), int((p[1] - cz * T) * 10), int(round(math.degrees(math.atan2(d[1], d[0])))) % 360])
 del arms, deg, geo, rtree, adj
+for a in aisles: lines(a, 'Q', [])
+for (x, z), kind in zip(street[0], street[1]):
+    k, c = cell(x, z); add(c, 'P', [int(round((x - k[0] * T) * 10)), int(round((z - k[1] * T) * 10)), kind])
+for a, kind in street[2]: lines(a, 'F', [kind])
+for a in parking:
+    m = a.mean(0); k, c = cell(*m)
+    if 60 < shapely.Polygon(a).area < 150000: add(c, 'K', rel(k, np.array(shapely.Polygon(a).simplify(.4).exterior.coords)))
+for name_ in ('roads', 'dense', 'lift', 'ends', 'qa', 'qb', 'crossings', 'zone', 'klass', 'unders', 'nearby', 'osm_roads', 'kept', 'parking', 'aisles', 'signals', 'signal_tree', 'edge', 'covered', 'inside', 'geo_', 'cand', 'hit', 'count', 'ep'): globals().pop(name_, None)
+import gc; gc.collect()
 KINDS = ['shed', 'house', 'commercial_or_multi_unit', 'warehouse_or_large', 'apartment_or_office', 'tower', 'commercial']
 from pmtiles.reader import MmapSource, all_tiles
 import mapbox_vector_tile as mvt
@@ -296,15 +338,57 @@ cent = shapely.centroid(np.array(bg, object))
 qi = shapely.STRtree(up).query(cent, predicate='intersects')
 for bi, ei in zip(*qi): use[bi] = uv[ei]
 print('buildings with real use', sum(1 for u in use if u), flush=True)
+# ---- real heights, colours and roof shapes: Overture, then City of Melbourne survey (takes priority) ----
+look = {}
+if len(sys.argv) > 5:
+    import pyarrow as pa, pyarrow.parquet as pq
+    from scipy.spatial import cKDTree
+    cxy = np.column_stack([shapely.get_x(cent), shapely.get_y(cent)]); ct = cKDTree(cxy)
+    COLOURS = {'white': 0xe8e6e0, 'black': 0x303032, 'grey': 0x8c8e90, 'gray': 0x8c8e90, 'red': 0x9c4a3c, 'brown': 0x7c5a44, 'beige': 0xd2c4a4, 'yellow': 0xd8c46c, 'blue': 0x4c6c9c, 'green': 0x5c7c5c, 'orange': 0xc47c44, 'cream': 0xe4dcc0, 'silver': 0xb8bcc0, 'tan': 0xc4a47c, 'maroon': 0x6c3034, 'pink': 0xd4a4a4}
+    def colour(v):
+        if not v: return -1
+        v = v.strip().lower()
+        if v.startswith('#') and len(v) == 7:
+            try: return int(v[1:], 16)
+            except ValueError: return -1
+        return COLOURS.get(v, -1)
+    SHAPES = {'flat': 1, 'gabled': 2, 'hipped': 3, 'pyramidal': 3, 'half_hipped': 3, 'skillion': 1}
+    hgt = np.array([b[1] for b in blds], float); got = 0
+    def match(lon, lat):
+        d, i = ct.query(proj(np.column_stack([lon, lat])), distance_upper_bound=5)
+        ok = np.flatnonzero(np.isfinite(d)); return ok, i[ok]
+    pf = pq.ParquetFile(f'{sys.argv[5]}/overture_building.parquet')
+    for t in pf.iter_batches(200000, columns=['height', 'num_floors', 'facade_color', 'roof_color', 'roof_shape', 'bbox']):
+        bb = t.column('bbox')
+        lon = (bb.field('xmin').to_numpy(zero_copy_only=False) + bb.field('xmax').to_numpy(zero_copy_only=False)) / 2
+        lat = (bb.field('ymin').to_numpy(zero_copy_only=False) + bb.field('ymax').to_numpy(zero_copy_only=False)) / 2
+        rows, mine = match(lon, lat)
+        cols = [t.column(n).take(rows).to_pylist() for n in ('height', 'num_floors', 'facade_color', 'roof_color', 'roof_shape')]
+        for bi, h, fl, fc, rc, rs in zip(mine.tolist(), *cols):
+            if h and 2 < h < 340: hgt[bi] = h; got += 1
+            elif fl and 0 < fl < 100: hgt[bi] = fl * 3.2 + .5; got += 1
+            row = (colour(fc), colour(rc), SHAPES.get(rs, 0))
+            if row != (-1, -1, 0): look[bi] = row
+    for f in json.load(gzip.open(f'{sys.argv[5]}/com_buildings.geojson.gz'))['features']:
+        p = f['properties']; h = p.get('structure_extrusion'); g = p.get('geo_point_2d')
+        if not g or not h or not 2.5 < h < 340: continue
+        rows, mine = match([g['lon']], [g['lat']])
+        if len(mine): hgt[int(mine[0])] = max(h, hgt[int(mine[0])] if p.get('footprint_type') != 'Structure' else h); got += 1
+    for bi, b in enumerate(blds): b[1] = float(hgt[bi])
+    print('real heights', got, 'looks', len(look), flush=True)
+    del ct, cxy, hgt, pf, t, bb, cols, rows, mine, lon, lat; gc.collect(); pa.default_memory_pool().release_unused()
 for bi, (b, g) in enumerate(zip(blds, bg)):
     c0 = g.centroid; k, c = cell(c0.x, c0.y)
-    add(c, 'b', [rel(k, b[0][:-1]), int(round(b[1] * 10)), KINDS.index(b[5]), use[bi]])
+    add(c, 'b', [rel(k, b[0][:-1]), int(round(b[1] * 10)), KINDS.index(b[5]), use[bi], *look.get(bi, ())])
 print('buildings done', flush=True)
+import ctypes
+def trim(): gc.collect(); ctypes.CDLL('libc.so.6').malloc_trim(0)
 
 lp = shapely.points([[l[0], l[1]] for l in lots])
 near = np.zeros(len(lots), bool); near[tree.query(lp, predicate='dwithin', distance=9)[0]] = True
 sp = shapely.STRtree(shapely.points([[s[0], s[1]] for s in shops]))
 q = sp.query(lp, predicate='dwithin', distance=10)[0]; isshop = np.zeros(len(lots), bool); isshop[q] = True
+del blds, bg, tree, sp, cent, look; trim()
 seen = {}; kept = 0
 for i, (x, z, yaw, num, street, sub) in enumerate(lots):
     if near[i]:
@@ -319,7 +403,7 @@ for px, pz, name, brand, cat in shops:
     if name or brand:
         k, c = cell(px, pz); add(c, 'o', [int(round((px - k[0] * T) * 10)), int(round((pz - k[1] * T) * 10)), sid(c, name or brand)])
 
-del lots, blds, bg, tree, shops, lp, sp, seen, up, uv, cent; import gc; gc.collect()
+del lots, shops, lp, seen; import gc; gc.collect()
 # ---- real trees (Greater Melbourne): one per 5 m square ----
 tr = np.load(f'{X}/trees.npy'); print('tree points', len(tr), flush=True)
 g5 = np.floor(tr[:, :2] / 5).astype(np.int64); key = g5[:, 0] * 1000003 + g5[:, 1]
@@ -331,8 +415,9 @@ for a, b in zip(cut[:-1], cut[1:]):
     kx, kz = int(ck[a, 0]), int(ck[a, 1]); _, c = cell((kx + .5) * T, (kz + .5) * T)
     q = np.column_stack([np.round((tr[a:b, 0] - kx * T) * 2), np.round((tr[a:b, 1] - kz * T) * 2), tr[a:b, 2:5]]).astype(int)
     q[1:, 0] -= q[:-1, 0].copy()
-    c['T'] = q.ravel().tolist()
+    c['T'] = q.ravel().astype(np.int32)        # kept as an array until written: tens of millions of numbers
 print('trees kept', len(tr), flush=True)
+del tr, ck, cut; gc.collect()
 # ---- real public transport stops (PTV) ----
 tj = json.load(gzip.open(f'{P}/extras/victoria-transit.json.gz'))
 MODE = {'train': 1, 'tram': 2, 'bus': 3}; sm = {}
@@ -344,6 +429,7 @@ for i, (x, z), r in zip(ids, proj([[r[2], r[1]] for r in rows]), rows):
     k, c = cell(x, z); nm = tj['names'][r[0]] if isinstance(r[0], int) else str(r[0])
     add(c, 'S', [int(round((x - k[0] * T) * 10)), int(round((z - k[1] * T) * 10)), sm[i], sid(c, nm)])
 print('stops', len(ids), flush=True)
+del tj, sm, rows, ids; gc.collect()
 
 # ---- global grids in game metres ----
 os.makedirs(OUT, exist_ok=True)
@@ -391,12 +477,13 @@ index = []; bundle, size, chunks = 0, 0, []
 def write():
     global bundle, size, chunks
     if chunks: open(f'{OUT}/t{bundle:02d}.bin', 'wb').write(b''.join(chunks)); bundle += 1; size, chunks = 0, []
+ncells = len(cells)
 for k in sorted(cells, key=lambda k: (k[0] // 20, k[1] // 20, k)):
-    c = cells[k]; del c['_s']
-    blob = gzip.compress(json.dumps(c, separators=(',', ':'), ensure_ascii=False).encode(), 9)
+    c = cells.pop(k); del c['_s']
+    blob = gzip.compress(json.dumps(c, separators=(',', ':'), ensure_ascii=False, default=np.ndarray.tolist).encode(), 9)
     if size + len(blob) > 18 * 2**20: write()
     index += [k[0], k[1], bundle, size, len(blob)]; chunks.append(blob); size += len(blob)
 write()
 meta = {'tile': T, 'grid': [x0, z0, x1, z1], 'land': [M, mw, mh], 'elev': [E, ew, eh, 0.25], 'origin': [OE, ON], 'bundles': bundle, 'index': index}
 open(f'{OUT}/index.bin', 'wb').write(gzip.compress(json.dumps(meta, separators=(',', ':')).encode(), 9))
-print('cells', len(cells), 'bundles', bundle)
+print('cells', ncells, 'bundles', bundle)
